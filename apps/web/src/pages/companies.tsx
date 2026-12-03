@@ -11,10 +11,12 @@ import {
   IconUsers,
   IconArchive,
   IconTrash2,
+  IconLoader2,
 } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { Company } from "@/lib/types";
 import { downloadCsv } from "@/lib/download";
+import { useExport } from "@/lib/use-export";
 import { EntityActions, EmptyState } from "@/components/crm";
 import { toast } from "@/lib/store";
 import { useAccess } from "@/lib/use-access";
@@ -107,17 +109,16 @@ export function CompaniesPage() {
   };
 
   const { can: canExport } = useAccess();
-  const handleExport = async () => {
-    try {
+  const { exporting, runExport } = useExport();
+  const handleExport = () =>
+    runExport(async () => {
       const data = await api.get<{ rows: any[]; count: number }>("/companies/export", {
         params: buildCompanyExportParams(filters),
       });
+      if (!data.rows?.length) throw new Error("No companies match these filters");
       downloadCsv(data.rows, "companies-export.csv");
-      toast("Export started", "success");
-    } catch (e: any) {
-      toast(e?.data?.detail || "Export failed", "error");
-    }
-  };
+      return `Exported ${data.count} compan${data.count === 1 ? "y" : "ies"}`;
+    });
 
   if (loading && companies.length === 0) {
     return <CompanySkeleton />;
@@ -139,9 +140,9 @@ export function CompaniesPage() {
         </div>
         <div className="flex items-center gap-2">
           {canExport("export_records") && (
-            <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
-              <IconDownload className="h-4 w-4" />
-              <span>Export CSV</span>
+            <button onClick={handleExport} disabled={exporting} className="vbase-btn-secondary flex items-center gap-1.5">
+              {exporting ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconDownload className="h-4 w-4" />}
+              <span>{exporting ? "Exporting…" : "Export CSV"}</span>
             </button>
           )}
           <Link to="/companies/new" className="vbase-btn-primary flex items-center gap-1.5">

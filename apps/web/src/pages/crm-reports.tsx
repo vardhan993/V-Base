@@ -4,6 +4,7 @@ import { api, downloadFile, normalizeError } from "@/lib/api";
 import { toast } from "@/lib/store";
 import { formatDate, formatMoney, ReportData } from "@/lib/crm-api";
 import { useAccess } from "@/lib/use-access";
+import { useExport } from "@/lib/use-export";
 
 export function CrmReportsPage() {
   const [start, setStart] = useState("");
@@ -12,6 +13,7 @@ export function CrmReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { can } = useAccess();
+  const { exporting, runExport } = useExport();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -34,18 +36,17 @@ export function CrmReportsPage() {
     load();
   }, [load]);
 
-  const exportCsv = async () => {
+  const exportCsv = () => {
     const params = new URLSearchParams();
     if (start) params.set("start", start);
     if (end) params.set("end", end);
     const query = params.toString();
-    try {
+    runExport(async () => {
       // Through downloadFile, not window.open: a 403 or a server error becomes a
       // toast instead of a tab of raw JSON.
       await downloadFile(`/crm/reports/export${query ? `?${query}` : ""}`, "vbase-crm-report.csv");
-    } catch (err) {
-      toast(normalizeError(err), "error");
-    }
+      return "Report CSV downloaded";
+    });
   };
 
   return (
@@ -61,7 +62,7 @@ export function CrmReportsPage() {
           <label className="flex items-center gap-1 text-xs text-[var(--vbase-slate500)]">From <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="vbase-input h-9" /></label>
           <label className="flex items-center gap-1 text-xs text-[var(--vbase-slate500)]">To <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="vbase-input h-9" /></label>
           {can("export_records") ? (
-            <button onClick={exportCsv} className="vbase-btn-secondary flex items-center gap-1.5"><IconDownload className="h-4 w-4" /> Export CSV</button>
+            <button onClick={exportCsv} disabled={exporting} className="vbase-btn-secondary flex items-center gap-1.5">{exporting ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconDownload className="h-4 w-4" />} {exporting ? "Exporting…" : "Export CSV"}</button>
           ) : (
             <span className="text-[11px] text-[var(--vbase-slate400)]">Export requires the export permission</span>
           )}

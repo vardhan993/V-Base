@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { IconPlus, IconSearch, IconDownload, IconX, IconUsers, IconBuilding2, IconMail, IconLink, IconRefreshCcw, IconArchive, IconTrash2 } from "@/lib/icons";
+import { IconPlus, IconSearch, IconDownload, IconX, IconUsers, IconBuilding2, IconMail, IconLink, IconRefreshCcw, IconArchive, IconTrash2, IconLoader2 } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { Contact } from "@/lib/types";
 import { downloadCsv } from "@/lib/download";
+import { useExport } from "@/lib/use-export";
 import { EntityActions, EmptyState, ContactAvatar, ClippedText, StageBadge, PhoneCell } from "@/components/crm";
 import { CRM_STAGES } from "@/lib/crm";
 import { toast } from "@/lib/store";
@@ -94,17 +95,16 @@ export function ContactPage() {
   };
 
   const { can: canExport } = useAccess();
-  const handleExport = async () => {
-    try {
+  const { exporting, runExport } = useExport();
+  const handleExport = () =>
+    runExport(async () => {
       const data = await api.get<{ rows: any[]; count: number }>("/contacts/export", {
         params: buildContactExportParams({ search, filters }),
       });
+      if (!data.rows?.length) throw new Error("No contacts match these filters");
       downloadCsv(data.rows, "contacts-export.csv");
-      toast("Export started", "success");
-    } catch (e: any) {
-      toast(e?.data?.detail || "Export failed", "error");
-    }
-  };
+      return `Exported ${data.count} contact${data.count === 1 ? "" : "s"}`;
+    });
 
   if (loading && contacts.length === 0) {
     return <ContactSkeleton />;
@@ -124,9 +124,9 @@ export function ContactPage() {
         </div>
         <div className="flex items-center gap-2">
           {canExport("export_records") && (
-            <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
-              <IconDownload className="h-4 w-4" />
-              <span>Export CSV</span>
+            <button onClick={handleExport} disabled={exporting} className="vbase-btn-secondary flex items-center gap-1.5">
+              {exporting ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconDownload className="h-4 w-4" />}
+              <span>{exporting ? "Exporting…" : "Export CSV"}</span>
             </button>
           )}
           <Link to="/contacts/new" className="vbase-btn-primary flex items-center gap-1.5">

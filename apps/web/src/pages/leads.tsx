@@ -10,10 +10,12 @@ import {
   IconTrash2,
   IconArrowRightLeft,
   IconTarget,
+  IconLoader2,
 } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { Lead } from "@/lib/types";
 import { downloadCsv } from "@/lib/download";
+import { useExport } from "@/lib/use-export";
 import { EntityActions, EmptyState } from "@/components/crm";
 import { LEAD_STAGES, LEAD_PRIORITIES } from "@/components/crm";
 import { toast } from "@/lib/store";
@@ -150,20 +152,19 @@ export function LeadsPage() {
   };
 
   const { can: canExport } = useAccess();
-  const handleExport = async () => {
-    try {
+  const { exporting, runExport } = useExport();
+  const handleExport = () =>
+    runExport(async () => {
       const params: Record<string, string | undefined> = {};
       if (search) params.q = search;
       if (filters.lifecycle_stage) params.lifecycle_stage = filters.lifecycle_stage;
       if (filters.lead_status) params.lead_status = filters.lead_status;
       if (filters.priority) params.priority = filters.priority;
       const data = await api.get<{ rows: any[]; count: number }>("/leads/export", { params });
+      if (!data.rows?.length) throw new Error("No leads match these filters");
       downloadCsv(data.rows, "leads-export.csv");
-      toast(`Exported ${data.count} lead(s)`, "success");
-    } catch (e: any) {
-      toast(e?.data?.detail || "Export failed", "error");
-    }
-  };
+      return `Exported ${data.count} lead${data.count === 1 ? "" : "s"}`;
+    });
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -182,9 +183,9 @@ export function LeadsPage() {
         </div>
         <div className="flex items-center gap-2">
           {canExport("export_records") && (
-          <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
-            <IconDownload className="h-4 w-4" />
-            <span>Export CSV</span>
+          <button onClick={handleExport} disabled={exporting} className="vbase-btn-secondary flex items-center gap-1.5">
+            {exporting ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconDownload className="h-4 w-4" />}
+            <span>{exporting ? "Exporting…" : "Export CSV"}</span>
           </button>
           )}
           <Link to="/leads/new" className="vbase-btn-primary flex items-center gap-1.5">

@@ -18,7 +18,8 @@ import {
   IconHardDrive,
   IconInfo,
 } from "@/lib/icons";
-import { api, downloadFile, ApiError } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
+import { useExport } from "@/lib/use-export";
 import { toast, useAuthStore } from "@/lib/store";
 
 // ---------------------------------------------------------------------------
@@ -90,7 +91,7 @@ export function BackupPage() {
   const [verifying, setVerifying] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<BackupItem | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const { exporting, runExport } = useExport();
   const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
 
   const load = useCallback(async () => {
@@ -172,17 +173,11 @@ export function BackupPage() {
     }
   };
 
-  const downloadExport = async () => {
-    setExporting(true);
-    try {
+  const downloadExport = () =>
+    runExport(async () => {
       await downloadFile("/settings/download-db", "vbase-export.json");
-      toast("Portable JSON export downloaded", "success");
-    } catch (e: any) {
-      toast(e instanceof ApiError ? e.message : "Export failed", "error");
-    } finally {
-      setExporting(false);
-    }
-  };
+      return "Portable JSON export downloaded";
+    });
 
   const latest = listing?.backups?.[0];
   const host = info?.database?.host ?? "your-postgres-host";

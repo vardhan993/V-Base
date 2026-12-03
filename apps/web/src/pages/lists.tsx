@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
-import { IconPlus, IconTrash2, IconUsers, IconDownload, IconChevronRight, IconX } from "@/lib/icons";
+import { IconPlus, IconTrash2, IconUsers, IconDownload, IconChevronRight, IconX, IconLoader2 } from "@/lib/icons";
 import { api } from "@/lib/api";
 import { ContactList, Contact } from "@/lib/types";
 import { toast } from "@/lib/store";
 import { downloadCsv } from "@/lib/download";
+import { useExport } from "@/lib/use-export";
 
 export function ListsPage() {
   const [lists, setLists] = useState<ContactList[]>([]);
@@ -46,13 +47,15 @@ export function ListsPage() {
     fetchListContacts(selectedList.id);
   };
 
-  const exportList = async () => {
+  const { exporting, runExport } = useExport();
+  const exportList = () => {
     if (!selectedList) return;
-    try {
+    runExport(async () => {
       const data = await api.get<{ items: any[] }>(`/lists/${selectedList.id}/contacts`);
+      if (!data.items?.length) throw new Error("This list has no contacts to export");
       downloadCsv(data.items, `${selectedList.name.replace(/[^a-zA-Z0-9]/g, "_")}-contacts.csv`);
-      toast("Export started", "success");
-    } catch (e: any) { toast(e?.data?.detail || "Export failed", "error"); }
+      return `Exported ${data.items.length} contact${data.items.length === 1 ? "" : "s"}`;
+    });
   };
 
   return (
@@ -102,7 +105,7 @@ export function ListsPage() {
                 {selectedList.description && <p className="text-xs text-[var(--vbase-slate500)]">{selectedList.description}</p>}
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={exportList} className="vbase-btn-secondary flex items-center gap-1"><IconDownload className="h-4 w-4" /><span>Export</span></button>
+                <button onClick={exportList} disabled={exporting} className="vbase-btn-secondary flex items-center gap-1">{exporting ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconDownload className="h-4 w-4" />}<span>{exporting ? "Exporting…" : "Export"}</span></button>
                 <button onClick={() => setAddOpen(true)} className="vbase-btn-primary flex items-center gap-1"><IconPlus className="h-4 w-4" /><span>Add contacts</span></button>
                 <button onClick={() => deleteList(selectedList.id)} className="vbase-btn-danger flex items-center gap-1"><IconTrash2 className="h-4 w-4" /><span>Delete</span></button>
               </div>
