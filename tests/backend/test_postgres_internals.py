@@ -324,6 +324,14 @@ def test_backup_snapshot_excludes_session_tokens(auth_client):
     """A snapshot must never contain material that can authenticate a user."""
     import json
 
+    # A whole-workspace snapshot is an export, and a fresh signup is a
+    # representative, who has no export permission.
+    assert auth_client.get("/api/v1/settings/download-db").status_code == 403
+    run_sql(
+        "UPDATE users SET is_superuser = true, role = 'admin' WHERE email = :email",
+        {"email": auth_client.get("/api/v1/auth/me").json()["email"]},
+    )
+
     export = auth_client.get("/api/v1/settings/download-db")
     assert export.status_code == 200
     payload = json.loads(export.text)

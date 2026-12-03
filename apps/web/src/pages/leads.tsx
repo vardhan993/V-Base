@@ -17,6 +17,7 @@ import { downloadCsv } from "@/lib/download";
 import { EntityActions, EmptyState } from "@/components/crm";
 import { LEAD_STAGES, LEAD_PRIORITIES } from "@/components/crm";
 import { toast } from "@/lib/store";
+import { useAccess } from "@/lib/use-access";
 
 interface LeadFilters {
   lifecycle_stage?: string;
@@ -148,6 +149,7 @@ export function LeadsPage() {
     }
   };
 
+  const { can: canExport } = useAccess();
   const handleExport = async () => {
     try {
       const params: Record<string, string | undefined> = {};
@@ -179,10 +181,12 @@ export function LeadsPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {canExport("export_records") && (
           <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
             <IconDownload className="h-4 w-4" />
             <span>Export CSV</span>
           </button>
+          )}
           <Link to="/leads/new" className="vbase-btn-primary flex items-center gap-1.5">
             <IconPlus className="h-4 w-4" />
             <span>Add lead</span>

@@ -946,6 +946,91 @@ async def download_import_report(
 
 
 # ---------------------------------------------------------------------------
+# Template CSV (pre-filled skeleton for new imports)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/import/template")
+async def download_import_template():
+    """Return a starter CSV whose headers match the import target fields.
+
+    Reviewers can download this once, fill the rows in a spreadsheet, and upload
+    it through ``/import/upload`` instead of typing everything by hand.
+    """
+    headers = ["company_name", *_COMPANY_FIELDS[1:], *_CONTACT_FIELDS]
+    example1 = {
+        "company_name": "Acme Engineering Ltd",
+        "website": "https://acme.example.com",
+        "domain": "acme.example.com",
+        "linkedin_url": "",
+        "industry": "Manufacturing",
+        "sub_industry": "Industrial machinery",
+        "employee_count": 420,
+        "company_size": "mid",
+        "country": "India",
+        "state": "Karnataka",
+        "city": "Bengaluru",
+        "headquarters": "",
+        "founded_year": 2011,
+        "technologies": "",
+        "funding_stage": "",
+        "company_status": "active",
+        "source": "template",
+        "notes": "",
+        "first_name": "Mei",
+        "last_name": "Rao",
+        "full_name": "Mei Rao",
+        "job_title": "Head of Sales",
+        "department": "Sales",
+        "seniority": "director",
+        "email": "mei.rao@acme.example.com",
+        "email_status": "",
+        "phone": "+91 80 4567 8901",
+        "phone_status": "",
+        "linkedin_url": "",
+        "company_name": "Acme Engineering Ltd",
+        "city": "Bengaluru",
+        "country": "India",
+        "skills": "",
+        "employment_history": "",
+        "source": "template",
+        "notes": "",
+    }
+    example2 = {k: "" for k in headers}
+    example2.update({
+        "company_name": "Northwind Analytics",
+        "domain": "northwind.example.com",
+        "first_name": "Jonas",
+        "last_name": "Vale",
+        "full_name": "Jonas Vale",
+        "email": "jonas@northwind.example.com",
+        "job_title": "Account Executive",
+        "source": "template",
+    })
+
+    stem = f"vbase_import_template_{_utcnow().strftime('%Y%m%d_%H%M%S')}"
+    dest = settings.uploads_path / f"{stem}.csv"
+    dest.write_text(_to_csv([example1, example2]), encoding="utf-8-sig")
+    return FileResponse(path=dest, filename=dest.name, media_type="text/csv")
+
+
+@router.delete("/import/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_import_job(
+    job_id: int, session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)
+):
+    """Delete an import job and its stored rows and error report.
+
+    Only the job's owner can delete it, and a job that is still running or
+    waiting to be run cannot be deleted.
+    """
+    job = await _owned_job(session, job_id, current_user.id)
+    if job.status in {"running", "pending"}:
+        raise BadRequestError(f"Cannot delete a job that is still {job.status}")
+    await session.delete(job)
+    await session.commit()
+
+
+# ---------------------------------------------------------------------------
 # Planning
 # ---------------------------------------------------------------------------
 

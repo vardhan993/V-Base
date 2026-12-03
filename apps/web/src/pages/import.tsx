@@ -446,6 +446,7 @@ function UploadStep({
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [error, setError] = useState("");
 
   const maxMb = options ? Math.round(options.max_upload_bytes / (1024 * 1024)) : 50;
@@ -478,6 +479,19 @@ function UploadStep({
     }
   };
 
+  const downloadTemplate = async () => {
+    if (!options) return;
+    setDownloadingTemplate(true);
+    try {
+      await downloadFile("/import/template", "vbase_import_template.csv");
+      toast("Template CSV downloaded", "success");
+    } catch (e: any) {
+      toast(e?.data?.detail || e?.message || "Could not download the template", "error");
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div
@@ -506,6 +520,7 @@ function UploadStep({
             CSV, XLSX and XLS up to {maxMb}MB. The file signature is checked before it is stored.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
@@ -521,16 +536,25 @@ function UploadStep({
           className="hidden"
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
-        <p className="text-xs uppercase tracking-wider text-[var(--vbase-slate400)]">
-          {allowed.join(" · ")}
-        </p>
-        {error && (
-          <p className="flex items-center gap-1.5 text-sm text-[var(--vbase-red)]">
-            <IconAlertCircle className="h-4 w-4" />
-            {error}
-          </p>
-        )}
+        <button
+          disabled={!options || uploading || downloadingTemplate}
+          onClick={downloadTemplate}
+          className="vbase-btn-secondary flex items-center gap-2"
+        >
+          <IconDownload className={`h-4 w-4 ${downloadingTemplate ? "animate-spin" : ""}`} />
+          <span>{downloadingTemplate ? "Downloading…" : "Download template CSV"}</span>
+        </button>
       </div>
+      <p className="text-xs uppercase tracking-wider text-[var(--vbase-slate400)]">
+        {allowed.join(" · ")}
+      </p>
+      {error && (
+        <p className="flex items-center gap-1.5 text-sm text-[var(--vbase-red)]">
+          <IconAlertCircle className="h-4 w-4" />
+          {error}
+        </p>
+      )}
+    </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <InfoTile
@@ -971,15 +995,15 @@ function MappingRow({
           <option value="">— ignore this column —</option>
           <optgroup label="Company">
             {companyFields.map((f) => (
-              <option key={f} value={f}>
-                {humanize(f)}
+              <option key={`company-${f}`} value={f}>
+                Company {humanize(f)}
               </option>
             ))}
           </optgroup>
           <optgroup label="Contact / person">
             {contactFields.map((f) => (
-              <option key={f} value={f}>
-                {humanize(f)}
+              <option key={`contact-${f}`} value={f}>
+                Contact {humanize(f)}
               </option>
             ))}
           </optgroup>
@@ -1506,9 +1530,24 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load]);   const pages = Math.max(1, Math.ceil(total / 20));
 
-  const pages = Math.max(1, Math.ceil(total / 20));
+   const deleteJob = async (job: JobSummary) => {
+     setJobs((prev) => prev.filter((j) => j.id !== job.id));
+     setTotal((prev) => Math.max(0, prev - 1));
+     try {
+       await api.delete(`/import/${job.id}`);
+       toast(`"${job.filename}" deleted`, "success");
+     } catch (e: any) {
+       setJobs((prev) => prev.concat(job));
+       setTotal((prev) => prev + 1);
+       const msg =
+         e?.response?.status === 409
+           ? e?.data?.detail || e?.message || "That import is still running"
+           : e?.data?.detail || e?.message || "Could not delete that import";
+       toast(msg, "error");
+     }
+   };
 
   return (
     <div className="vbase-card overflow-hidden">
@@ -1544,7 +1583,7 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
                 <th className="text-right">Updated</th>
                 <th className="text-right">Skipped</th>
                 <th className="text-right">Invalid</th>
-                <th />
+                <th className="text-right">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1577,13 +1616,22 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
                   <td className="text-right text-[var(--vbase-green)]">{j.rows_added ?? 0}</td>
                   <td className="text-right text-[var(--vbase-indigo)]">{j.rows_updated ?? 0}</td>
                   <td className="text-right">{j.rows_skipped ?? 0}</td>
-                  <td className="text-right">{j.rows_invalid ?? 0}</td>
-                  <td>
-                    <button onClick={() => onResume(j)} className="vbase-btn-ghost text-xs">
-                      Details
-                    </button>
-                  </td>
-                </tr>
+                  <td className="text-right">{j.rows_invalid ?? 0}</td>                   <td>
+                     <div className="flex items-center justify-end gap-2">
+                       <button onClick={() => onResume(j)} className="vbase-btn-ghost text-xs">
+                         Details
+                       </button>
+                       {j.status !== "running" && j.status !== "pending" && (
+                         <button
+                           onClick={() => deleteJob(j)}
+                           className="vbase-btn-ghost text-xs text-[var(--vbase-red)] hover:bg-[var(--vbase-red)]/5"
+                         >
+                           Delete
+                         </button>
+                       )}
+                     </div>
+                    </td>
+                  </tr>
               ))}
             </tbody>
           </table>

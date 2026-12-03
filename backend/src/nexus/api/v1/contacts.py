@@ -10,6 +10,7 @@ from nexus.api.deps import get_current_user
 from nexus.core.audit import record_activity, record_audit, snapshot
 from nexus.core.counts import attach_contact_counts_for_company
 from nexus.core.db import get_session
+from nexus.core.permissions import require_permission
 from nexus.core.quality import contact_quality as _contact_quality
 from nexus.database import Company, Contact, ContactTag, Tag
 from nexus.schemas.company import CompanyResponse
@@ -188,6 +189,7 @@ async def export_contacts(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ):
+    require_permission(current_user, "export_records")
     base = select(Contact).where(
         Contact.is_archived.is_(False) if archived is None else Contact.is_archived == archived
     )

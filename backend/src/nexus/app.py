@@ -22,6 +22,7 @@ from nexus.core.middleware import (
     SecurityHeadersMiddleware,
 )
 from nexus.core.sequences import dispatch_due
+from nexus.core.automation import scheduled_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +36,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     loop_task: asyncio.Task | None = None
     if settings.sequences_poll_enabled:
         loop_task = asyncio.create_task(_sequence_poll_loop())
+    automation_task: asyncio.Task | None = None
+    if settings.automation_poll_enabled:
+        automation_task = asyncio.create_task(_automation_poll_loop())
     try:
         yield
     finally:
+        if automation_task is not None:
+            automation_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await automation_task
         if loop_task is not None:
             loop_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -66,6 +74,29 @@ async def _sequence_poll_loop() -> None:
         except Exception:
             # One bad cycle must not stop future cycles.
             logger.exception("Sequence dispatch failed")
+
+
+async def _automation_poll_loop() -> None:
+    """Evaluate date-driven automation rules on a timer.
+
+    Progress lives in the database (dedupe keys, reminder timestamps), so a
+    restart simply resumes on the next tick. On a serverless host this loop is
+    disabled and an external scheduler calls POST /automation/dispatch.
+    """
+    while True:
+        await asyncio.sleep(settings.automation_poll_seconds)
+        try:
+            factory = get_session_factory()
+            async with factory() as session:
+                outcome = await scheduled_dispatch(
+                    session, limit=settings.automation_batch_size
+                )
+            if outcome.get("rule_runs") or outcome.get("failed"):
+                logger.info("Automation dispatch", extra=outcome)
+        except asyncio.CancelledError:  # pragma: no cover - shutdown path
+            raise
+        except Exception:
+            logger.exception("Automation dispatch failed")
 
 
 def _make_app() -> FastAPI:

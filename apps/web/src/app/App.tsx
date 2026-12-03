@@ -45,6 +45,18 @@ const CampaignsPage = lazy(() => import("@/pages/campaigns").then((m) => ({ defa
 const SequencesPage = lazy(() => import("@/pages/sequences").then((m) => ({ default: m.SequencesPage })));
 const SettingsPage = lazy(() => import("@/pages/settings").then((m) => ({ default: m.SettingsPage })));
 const BillingPage = lazy(() => import("@/pages/billing").then((m) => ({ default: m.BillingPage })));
+const CrmOverviewPage = lazy(() => import("@/pages/crm-overview").then((m) => ({ default: m.CrmOverviewPage })));
+const CrmOpportunitiesPage = lazy(() => import("@/pages/crm-opportunities").then((m) => ({ default: m.CrmOpportunitiesPage })));
+const CrmOpportunityDetailPage = lazy(() => import("@/pages/crm-opportunity").then((m) => ({ default: m.CrmOpportunityDetailPage })));
+const ActivitiesPage = lazy(() => import("@/pages/activities").then((m) => ({ default: m.ActivitiesPage })));
+const CrmCatalogPage = lazy(() => import("@/pages/crm-catalog").then((m) => ({ default: m.CrmCatalogPage })));
+const AutomationPage = lazy(() => import("@/pages/automation").then((m) => ({ default: m.AutomationPage })));
+const CrmReportsPage = lazy(() => import("@/pages/crm-reports").then((m) => ({ default: m.CrmReportsPage })));
+const SegmentsPage = lazy(() => import("@/pages/segments").then((m) => ({ default: m.SegmentsPage })));
+const TeamPage = lazy(() => import("@/pages/team").then((m) => ({ default: m.TeamPage })));
+const LeadScoringPage = lazy(() => import("@/pages/lead-scoring").then((m) => ({ default: m.LeadScoringPage })));
+const AdvancedSearchPage = lazy(() => import("@/pages/search").then((m) => ({ default: m.AdvancedSearchPage })));
+const OpportunityImportPage = lazy(() => import("@/pages/opportunity-import").then((m) => ({ default: m.OpportunityImportPage })));
 const Layout = lazy(() => import("@/components/layout").then((m) => ({ default: m.Layout })));
 // Public marketing pages: readable signed-out, skip the app shell entirely.
 const LandingPage = lazy(() => import("@/pages/landing").then((m) => ({ default: m.LandingPage })));
@@ -167,6 +179,19 @@ function AppShell() {
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/billing" element={<BillingPage />} />
+              <Route path="/crm" element={<CrmOverviewPage />} />
+              <Route path="/crm/opportunities" element={<CrmOpportunitiesPage />} />
+              <Route path="/crm/opportunities/import" element={<OpportunityImportPage />} />
+              <Route path="/crm/opportunities/:id" element={<CrmOpportunityDetailPage />} />
+              <Route path="/search" element={<AdvancedSearchPage />} />
+              <Route path="/crm/products" element={<CrmCatalogPage />} />
+              <Route path="/crm/quotes" element={<CrmCatalogPage />} />
+              <Route path="/crm/automation" element={<AutomationPage />} />
+              <Route path="/crm/reports" element={<CrmReportsPage />} />
+              <Route path="/crm/segments" element={<SegmentsPage />} />
+              <Route path="/crm/team" element={<TeamPage />} />
+              <Route path="/crm/scoring" element={<LeadScoringPage />} />
+              <Route path="/activities" element={<ActivitiesPage />} />
             </Route>
             <Route
               path="/login"

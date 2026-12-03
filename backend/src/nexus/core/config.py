@@ -152,6 +152,15 @@ class Settings(BaseSettings):
     #: deployment can drive sequences from a cron job instead of the app.
     sequences_poll_enabled: bool = True
 
+    #: --- CRM automation --------------------------------------------------
+    #: Scheduled automation triggers (task due/overdue, follow-up due) need a
+    #: clock. It lives in the database, so an on-demand dispatch endpoint can
+    #: replace this poll loop on a serverless host without losing state.
+    automation_poll_enabled: bool = True
+    automation_poll_seconds: int = 120
+    #: Hard ceiling on rules evaluated per scheduled pass, per process.
+    automation_batch_size: int = 50
+
     # ------------------------------------------------------------------
     # Auth / sessions
     # ------------------------------------------------------------------

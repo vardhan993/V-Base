@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/lib/store";
-import { api } from "@/lib/api";
+import { api, normalizeError } from "@/lib/api";
 import { IconLogIn } from "@/lib/icons";
 import { toast } from "@/lib/store";
 import { AuthShell } from "@/components/auth-shell";
@@ -37,8 +37,8 @@ export function LoginPage() {
       setToken(data.access_token);
       toast("Signed in successfully", "success");
       navigate("/");
-    } catch (err: any) {
-      setError(err?.data?.detail || err?.message || "Login failed");
+    } catch (err: unknown) {
+      setError(normalizeError(err));
     } finally {
       setLocalLoading(false);
     }

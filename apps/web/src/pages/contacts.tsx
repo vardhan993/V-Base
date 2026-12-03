@@ -7,6 +7,7 @@ import { downloadCsv } from "@/lib/download";
 import { EntityActions, EmptyState, ContactAvatar, ClippedText, StageBadge, PhoneCell } from "@/components/crm";
 import { CRM_STAGES } from "@/lib/crm";
 import { toast } from "@/lib/store";
+import { useAccess } from "@/lib/use-access";
 
 export function ContactPage() {
   const navigate = useNavigate();
@@ -92,6 +93,7 @@ export function ContactPage() {
     fetchList();
   };
 
+  const { can: canExport } = useAccess();
   const handleExport = async () => {
     try {
       const data = await api.get<{ rows: any[]; count: number }>("/contacts/export", {
@@ -121,10 +123,12 @@ export function ContactPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
-            <IconDownload className="h-4 w-4" />
-            <span>Export CSV</span>
-          </button>
+          {canExport("export_records") && (
+            <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
+              <IconDownload className="h-4 w-4" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <Link to="/contacts/new" className="vbase-btn-primary flex items-center gap-1.5">
             <IconPlus className="h-4 w-4" />
             <span>Add contact</span>
@@ -571,8 +575,9 @@ function FiltersBarCRM({
   }, [moreOpen]);
 
   const activeCount =
-    [filters.job_title, filters.email_status, filters.seniority, filters.stage, filters.company_name, filters.email, filters.phone, filters.city, filters.country, filters.department]
+    [filters.job_title, filters.email_status, filters.stage]
       .filter(Boolean).length +
+    (filters.seniority ? 1 : 0) +
     (filters.linkedin_available != null ? 1 : 0) +
     (filters.email_available != null ? 1 : 0) +
     (filters.phone_available != null ? 1 : 0) +
@@ -614,18 +619,6 @@ function FiltersBarCRM({
             { value: "Invalid", label: "Invalid" },
             { value: "Missing", label: "Missing" },
           ]}
-        />
-        <FilterSelect
-          value={filters.seniority || ""}
-          onChange={(value) => onFilters({ ...filters, seniority: value })}
-          options={[
-            { value: "", label: "Seniority" },
-            { value: "C-level", label: "C-level" },
-            { value: "VP", label: "VP" },
-            { value: "Director", label: "Director" },
-            { value: "Manager", label: "Manager" },
-          ]}
-          placeholder="Seniority"
         />
         <FilterSelect
           value={filters.stage || ""}
@@ -728,23 +721,15 @@ function FiltersBarCRM({
                   />
                 </FilterField>
 
-                <FilterField label="Country contains">
-                  <input
-                    type="search"
-                    value={filters.country || ""}
-                    onChange={(e) => onFilters({ ...filters, country: e.target.value })}
-                    placeholder="India, United Kingdom…"
-                    className="vbase-input h-8 w-full text-sm"
-                  />
-                </FilterField>
+  
               </div>
 
-              <FilterField label="Department contains">
+              <FilterField label="Seniority contains">
                 <input
                   type="search"
-                  value={filters.department || ""}
-                  onChange={(e) => onFilters({ ...filters, department: e.target.value })}
-                  placeholder="Engineering, HR…"
+                  value={filters.seniority || ""}
+                  onChange={(e) => onFilters({ ...filters, seniority: e.target.value })}
+                  placeholder="C-level, Director…"
                   className="vbase-input h-8 w-full text-sm"
                 />
               </FilterField>

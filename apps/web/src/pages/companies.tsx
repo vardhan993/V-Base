@@ -17,6 +17,7 @@ import { Company } from "@/lib/types";
 import { downloadCsv } from "@/lib/download";
 import { EntityActions, EmptyState } from "@/components/crm";
 import { toast } from "@/lib/store";
+import { useAccess } from "@/lib/use-access";
 
 export function CompaniesPage() {
   const navigate = useNavigate();
@@ -105,6 +106,7 @@ export function CompaniesPage() {
     fetchList();
   };
 
+  const { can: canExport } = useAccess();
   const handleExport = async () => {
     try {
       const data = await api.get<{ rows: any[]; count: number }>("/companies/export", {
@@ -136,10 +138,12 @@ export function CompaniesPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
-            <IconDownload className="h-4 w-4" />
-            <span>Export CSV</span>
-          </button>
+          {canExport("export_records") && (
+            <button onClick={handleExport} className="vbase-btn-secondary flex items-center gap-1.5">
+              <IconDownload className="h-4 w-4" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <Link to="/companies/new" className="vbase-btn-primary flex items-center gap-1.5">
             <IconPlus className="h-4 w-4" />
             <span>Add company</span>

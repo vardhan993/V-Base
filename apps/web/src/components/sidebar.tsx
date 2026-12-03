@@ -23,6 +23,13 @@ import {
   IconSidebarCollapse,
   IconSidebarExpand,
   IconMailPlus,
+  IconCalendarDays,
+  IconTarget,
+  IconFileText,
+  IconShieldCheck,
+  IconBarChart3,
+  IconFilter,
+  IconGauge,
 } from "@/lib/icons";
 
 /** One entry per route; grouped so 20 links stay scannable. */
@@ -34,6 +41,20 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: any; ex
       { to: "/pipeline", label: "Pipeline", icon: IconColumns3 },
       { to: "/tasks", label: "Follow-ups", icon: IconListChecks },
       { to: "/leads", label: "Leads", icon: IconSparkle },
+    ],
+  },
+  {
+    label: "CRM",
+    items: [
+      { to: "/crm", label: "CRM Overview", icon: IconGauge, exact: true },
+      { to: "/crm/opportunities", label: "Deals", icon: IconTarget },
+      { to: "/activities", label: "Activities", icon: IconCalendarDays },
+      { to: "/crm/products", label: "Products & Quotes", icon: IconFileText },
+      { to: "/crm/automation", label: "Automation", icon: IconListChecks },
+      { to: "/crm/reports", label: "CRM Reports", icon: IconBarChart3 },
+      { to: "/crm/segments", label: "Segments", icon: IconFilter },
+      { to: "/crm/team", label: "Team & Permissions", icon: IconShieldCheck },
+      { to: "/crm/scoring", label: "Lead Scoring", icon: IconSparkles },
     ],
   },
   {
@@ -53,6 +74,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: any; ex
       { to: "/import", label: "Import Center", icon: IconFileSpreadsheet },
       { to: "/duplicates", label: "Duplicates", icon: IconAlertTriangle },
       { to: "/data-quality", label: "Data Quality", icon: IconSparkles },
+      { to: "/search", label: "Advanced Search", icon: IconSearch },
       { to: "/saved-searches", label: "Saved Searches", icon: IconSearch },
       { to: "/saved-views", label: "Saved Views", icon: IconStar },
     ],

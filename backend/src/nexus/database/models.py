@@ -183,6 +183,13 @@ class User(Base):
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     # Billing plan (INR tiers). 'admin' = owner account, free & unlimited.
     plan: Mapped[str] = mapped_column(String(30), default="starter", server_default=text("'starter'"), nullable=False)
+    #: CRM role used for permission checks: admin | manager | rep. Kept in
+    #: sync with ``is_superuser`` by the users API, never trusted from a client.
+    role: Mapped[str] = mapped_column(
+        String(20), default="rep", server_default=text("'rep'"), nullable=False
+    )
+    #: Optional sales team name, used for team-scoped views and reports.
+    team: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     preferences: Mapped[dict[str, Any]] = _json_object_column()
     last_login_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime.datetime] = _created_at_column()
@@ -252,6 +259,12 @@ class Company(SearchableMixin, Base):
         Boolean, default=False, server_default=false(), nullable=False, index=True
     )
     last_verified: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    parent_company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime.datetime] = _created_at_column()
     updated_at: Mapped[datetime.datetime] = _updated_at_column()
@@ -333,6 +346,17 @@ class Contact(SearchableMixin, Base):
     )
     last_verified: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), nullable=True)
+    #: CRM fields added by the enterprise upgrade. Nullable so every imported
+    #: contact keeps working untouched.
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    relationship_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    decision_role: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    preferred_channel: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    do_not_contact: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime.datetime] = _created_at_column()
     updated_at: Mapped[datetime.datetime] = _updated_at_column()
@@ -1370,4 +1394,21 @@ SNAPSHOT_TABLES: tuple[str, ...] = (
     "custom_fields",
     "custom_field_values",
     "settings",
+    # CRM platform tables (deleted first, because every purge reverses this
+    # tuple and these depend on companies, contacts, leads and users).
+    "crm_pipelines",
+    "crm_pipeline_stages",
+    "opportunities",
+    "opportunity_contacts",
+    "activities",
+    "crm_products",
+    "crm_quotes",
+    "crm_quote_line_items",
+    "crm_automation_rules",
+    "crm_automation_runs",
+    "crm_segments",
+    "crm_notifications",
+    "crm_email_templates",
+    "crm_owner_assignments",
+    "crm_record_views",
 )

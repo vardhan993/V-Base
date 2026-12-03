@@ -501,7 +501,7 @@ function Playbook({ host }: { host: string }) {
         icon: <IconShieldCheck className="h-4 w-4" />,
         title: "5 · Verify the restore",
         body: "The readiness probe confirms PostgreSQL answers and that a schema revision is present.",
-        command: "curl -s http://127.0.0.1:8000/health/ready",
+        command: host ? `curl -s ${host}/health/ready` : "curl -s <your-api-origin>/health/ready",
       },
       {
         icon: <IconServer className="h-4 w-4" />,

@@ -185,6 +185,12 @@ def test_overdue_follow_up_filter(auth_client):
 def test_export_returns_rows_with_score_summary(auth_client):
     token = unique("exp")
     _create_lead(auth_client, email=f"{token}@example.com", full_name=f"{token} Exported")
+    # Export is a manager/admin permission; a fresh signup is a rep.
+    email = auth_client.get("/api/v1/auth/me").json()["email"]
+    run_sql(
+        "UPDATE users SET is_superuser = true, role = 'admin' WHERE email = :email",
+        {"email": email},
+    )
 
     response = auth_client.get("/api/v1/leads/export", params={"q": token})
     assert response.status_code == 200, response.text

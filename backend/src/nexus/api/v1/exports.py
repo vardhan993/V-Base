@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus.api.deps import get_current_user
 from nexus.core.db import get_session
+from nexus.core.permissions import require_permission
 from nexus.database import Company, Contact, ContactEmail, ContactPhone
 
 router = APIRouter(tags=["exports"])
@@ -151,6 +152,7 @@ async def export_contacts(
     """Export contacts by explicit ids (the SPA sends the current grid's
     selection or filtered id list). An id list keeps the endpoint decoupled
     from the query DSL and automatically honors whatever the user filtered."""
+    require_permission(current_user, "export_records")
     id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()]
     if not id_list or len(id_list) > 5000:
         raise ValueError("Provide a comma-separated ids list (max 5000)")
@@ -170,6 +172,7 @@ async def export_companies(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ):
+    require_permission(current_user, "export_records")
     id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()]
     if not id_list or len(id_list) > 5000:
         raise ValueError("Provide a comma-separated ids list (max 5000)")

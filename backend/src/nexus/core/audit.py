@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -92,7 +93,11 @@ def snapshot(model: Any, fields: list[str] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for field in fields:
         value = getattr(model, field, None)
-        if hasattr(value, "isoformat"):
+        if isinstance(value, Decimal):
+            # Money columns are Numeric; JSON cannot serialise Decimal and a
+            # float keeps the audit payload readable without losing cents.
+            value = float(value)
+        elif hasattr(value, "isoformat"):
             value = value.isoformat()
         out[field] = value
     return out

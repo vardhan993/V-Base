@@ -239,6 +239,11 @@ def test_campaign_suppression_flags_unsubscribed(auth_client):
 def test_export_csv_xlsx_and_vcard(auth_client):
     email = f"{unique('export')}@example.com"
     contact_id = _create_contact(email)
+    account_email = auth_client.get("/api/v1/auth/me").json()["email"]
+    run_sql(
+        "UPDATE users SET is_superuser = true, role = 'admin' WHERE email = :email",
+        {"email": account_email},
+    )
 
     resp = auth_client.get(f"/api/v1/exports/contacts?ids={contact_id}&format=csv")
     assert resp.status_code == 200

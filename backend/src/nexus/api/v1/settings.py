@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, date as dt_date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ from nexus.api.deps import client_ip, get_current_user, require_superuser
 from nexus.core.audit import record_activity
 from nexus.core.config import settings
 from nexus.core.db import get_session
+from nexus.core.permissions import require_permission
 from nexus.core.pg_binaries import pg_client_env, resolve_pg_binary
 from nexus.database import SNAPSHOT_TABLES, Base, SettingsRow
 
@@ -334,6 +337,7 @@ async def export_database(session: AsyncSession = Depends(get_session), current_
 @router.get("/settings/download-db")
 async def download_database(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
     """Stream a JSON snapshot of the whole database as a download."""
+    require_permission(current_user, "export_records")
     payload = await _export_snapshot(session)
     dest = settings.backups_path / f"vbase_export_{_stamp()}.json"
     dest.write_text(json.dumps(payload), encoding="utf-8")
@@ -468,6 +472,17 @@ async def _export_snapshot(session: AsyncSession) -> dict[str, Any]:
 def _jsonable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
+    if isinstance(value, dt_date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        # Money arrives from PostgreSQL as an exact Decimal, which JSON cannot
+        # encode. Float keeps the artifact readable by any JSON consumer and
+        # the restore casts it straight back into the numeric column.
+        return float(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode("utf-8", errors="replace")
+    if isinstance(value, uuid.UUID):
+        return str(value)
     if isinstance(value, dict):
         return {k: _jsonable(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -504,13 +519,26 @@ async def _restore_snapshot(session: AsyncSession, payload: dict[str, Any]) -> i
     from sqlalchemy.dialects import postgresql as pg_dialect
 
     dialect = pg_dialect.dialect()
-    # Children before parents on the way in, so FK constraints stay satisfied.
-    ordered = [t for t in reversed(SNAPSHOT_TABLES) if t in tables]
+    # Dependency order matters: parents must be inserted before the rows that
+    # reference them, and deleted after them. `sorted_tables` is SQLAlchemy's
+    # own topological sort of the foreign keys; anything the snapshot holds
+    # that is not in the metadata model is appended unchanged.
+    present = [name for name in tables if name in SNAPSHOT_TABLES]
+    try:
+        dependency_order = [
+            table.name for table in Base.metadata.sorted_tables if table.name in tables
+        ]
+    except Exception:  # pragma: no cover - defensive: circular FK metadata
+        dependency_order = [name for name in SNAPSHOT_TABLES if name in tables]
+    insert_order = dependency_order + [name for name in present if name not in dependency_order]
     inserted = 0
 
-    for table in ordered:
-        rows = tables.get(table) or []
+    # Delete children first so no foreign key is left dangling mid-restore.
+    for table in reversed(insert_order):
         await session.execute(text(f'DELETE FROM "{table}"'))
+
+    for table in insert_order:
+        rows = tables.get(table) or []
 
         table_meta = Base.metadata.tables.get(table)
         if table_meta is None:  # pragma: no cover - guarded by SNAPSHOT_TABLES

@@ -19,8 +19,10 @@ from sqlalchemy.orm import selectinload
 
 from nexus.api.deps import get_current_user
 from nexus.core.audit import record_activity, record_audit, snapshot
+from nexus.core.automation import dispatch
 from nexus.core.counts import attach_contact_counts_for_company
 from nexus.core.db import get_session
+from nexus.core.permissions import require_permission
 from nexus.core.lead_scoring import (
     SETTINGS_KEY,
     build_config,
@@ -473,6 +475,7 @@ async def export_leads(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ):
+    require_permission(current_user, "export_records")
     base = select(Lead).where(
         Lead.is_archived.is_(False) if archived is None else Lead.is_archived == archived
     )
@@ -508,6 +511,11 @@ async def create_lead(
 ):
     payload = body.model_dump(exclude={"tags"})
     lead = Lead(**payload, created_by_id=current_user.id)
+    # A lead created through the UI belongs to its creator unless an explicit
+    # owner was supplied, so the creator's dashboard and rep-scoped views show
+    # the work they just added. Imports may still leave records unassigned.
+    if lead.owner_id is None:
+        lead.owner_id = current_user.id
 
     if lead.company_name or lead.company_domain:
         company = await _match_company(session, lead.company_name, lead.company_domain)
@@ -550,6 +558,7 @@ async def create_lead(
         user_id=current_user.id,
         after=snapshot(lead, _AUDIT_FIELDS),
     )
+    await dispatch(session, "lead_created", "lead", lead.id, actor_id=current_user.id)
     await session.commit()
     await session.refresh(lead)
     return _serialise(lead)
@@ -645,6 +654,26 @@ async def update_lead(
             before=before,
             after=snapshot(lead, _AUDIT_FIELDS),
         )
+    # Ownership changes are part of a lead's history, not a silent field edit.
+    if "owner_id" in update_data:
+        from nexus.database import OwnerAssignment
+
+        session.add(
+            OwnerAssignment(
+                entity_type="lead",
+                entity_id=lead.id,
+                from_user_id=before.get("owner_id"),
+                to_user_id=update_data.get("owner_id"),
+                changed_by_id=current_user.id,
+            )
+        )
+    triggers = ["lead_updated"]
+    if "lead_status" in update_data or "lifecycle_stage" in update_data:
+        triggers.append("lead_status_changed")
+    if "owner_id" in update_data:
+        triggers.append("lead_assigned")
+    for trigger in triggers:
+        await dispatch(session, trigger, "lead", lead.id, actor_id=current_user.id)
     await session.commit()
     await session.refresh(lead)
     return _serialise(lead)

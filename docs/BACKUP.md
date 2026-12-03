@@ -56,7 +56,69 @@ Key properties:
 
 ---
 
-## 2. Creating a backup
+## 2. Verified backup test (run 2026-12-03)
+
+The full round trip below was executed against the local PostgreSQL 17 cluster,
+using the demo dataset, and is the procedure to repeat before a release. It
+takes about a minute and never touches the live database: the restore target is
+a throwaway copy.
+
+```bash
+cd backend
+export PYTHONPATH=src
+export DATABASE_URL="postgresql+asyncpg://vbase:<password>@127.0.0.1:5433/vbase"
+
+# 1. Create and validate a portable snapshot
+../.venv/Scripts/python.exe -m nexus.commands.backup create --json
+
+# 2. Make an empty database with the current schema
+"/c/Program Files/PostgreSQL/18/bin/createdb.exe" -h 127.0.0.1 -p 5433 -U vbase vbase_restore_test
+DATABASE_URL="postgresql+asyncpg://vbase:<password>@127.0.0.1:5433/vbase_restore_test" \
+  ../.venv/Scripts/python.exe -m alembic upgrade head
+
+# 3. Restore the snapshot into the copy, not the live database
+DATABASE_URL="postgresql+asyncpg://vbase:<password>@127.0.0.1:5433/vbase_restore_test" \
+  ../.venv/Scripts/python.exe -m nexus.commands.backup restore backups/<snapshot>.json --yes
+
+# 4. Compare row counts with the source, then drop the copy
+```
+
+Observed result on this machine:
+
+```text
+Created json backup: backups/vbase_snapshot_20261203_103701.json
+  size: 69015 bytes
+  validation: {'valid': True, 'format': 'json-snapshot',
+               'schema_version': '0009_record_views', 'tables': 50, 'rows': 99,
+               'unknown_tables': []}
+
+Restored 99 row(s) from vbase_snapshot_20261203_103701.json
+Safety snapshot written to backups/pre_restore_20261203_104014.json
+
+users: 4            companies: 8        contacts: 15
+leads: 13           opportunities: 13   activities: 15
+crm_quotes: 3       crm_quote_line_items: 6
+opportunity amount sum: 15130000.00
+```
+
+The restore re-created every table in foreign-key dependency order inside one
+transaction: parents first, children first on delete. Money survived the JSON
+round trip exactly (the sum matches the source), and `alembic_version` stayed at
+`0009_record_views`.
+
+Two defects this test caught and that are now fixed:
+
+* `Decimal` money values made the snapshot serializer raise instead of writing
+  the file — dates, `Decimal`, bytes and UUIDs are now converted explicitly.
+* Restore inserted tables in reverse declaration order, so a child row could be
+  written before its parent. It now uses SQLAlchemy's foreign-key ordering.
+
+A test that only creates a file is not a backup test. Always restore into a
+copy and compare counts.
+
+---
+
+## 3. Creating a backup
 
 ### From the UI
 
@@ -90,7 +152,7 @@ which is why the application falls back to JSON snapshots there.
 
 ---
 
-## 3. Restoring
+## 4. Restoring
 
 ### A JSON snapshot
 
@@ -129,7 +191,7 @@ deliberate, destructive act.
 
 ---
 
-## 4. Host-specific recovery
+## 5. Host-specific recovery
 
 ### Neon (recommended free tier)
 
@@ -161,7 +223,7 @@ snapshots and `pg_dump` above.
 
 ---
 
-## 5. Schema, migrations and restores
+## 6. Schema, migrations and restores
 
 * Migrations are the only supported way to change the schema. The application
   never issues DDL at runtime.
@@ -175,7 +237,7 @@ snapshots and `pg_dump` above.
 
 ---
 
-## 6. Drill it before you need it
+## 7. Drill it before you need it
 
 A backup you have never restored is a hypothesis. The shortest honest drill:
 
@@ -198,7 +260,7 @@ without touching production data.
 
 ---
 
-## 7. What backups do not cover
+## 8. What backups do not cover
 
 Be explicit about the gaps so nobody assumes more than is true:
 

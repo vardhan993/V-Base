@@ -10,6 +10,7 @@ from nexus.api.deps import get_current_user
 from nexus.core.audit import record_activity, record_audit, snapshot
 from nexus.core.counts import attach_contact_counts, attach_contact_counts_for_company
 from nexus.core.db import get_session
+from nexus.core.permissions import require_permission
 from nexus.core.quality import company_quality as _company_quality
 from nexus.database import Company, CompanyTag, Tag
 from nexus.schemas.company import (
@@ -163,6 +164,7 @@ async def export_companies(
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ) -> dict:
+    require_permission(current_user, "export_records")
     base = select(Company).where(
         Company.is_archived.is_(False) if archived is None else Company.is_archived == archived
     )

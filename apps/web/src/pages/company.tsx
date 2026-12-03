@@ -225,7 +225,29 @@ export function CompanyDetailPage() {
             )
           }
         />
+                <AttributeCard
+          icon={<IconBuilding2 className="h-4 w-4" />}
+          label="Industry"
+          value={
+            company.industry ? (
+              <span className="text-sm text-[var(--vbase-slate800)]">{company.industry}</span>
+            ) : (
+              <span className="text-sm text-[var(--vbase-slate400)]">—</span>
+            )
+          }
+        />
         <AttributeCard
+          icon={<IconMapPin className="h-4 w-4" />}
+          label="Country"
+          value={
+            company.country ? (
+              <span className="text-sm text-[var(--vbase-slate800)]">{company.country}</span>
+            ) : (
+              <span className="text-sm text-[var(--vbase-slate400)]">—</span>
+            )
+          }
+        />
+<AttributeCard
           icon={<IconBuilding2 className="h-4 w-4" />}
           label="Sub-industry"
           value={
@@ -383,6 +405,9 @@ function CompanyHeader({ company }: { company: Company }) {
           <p className="mt-1 text-sm text-[var(--vbase-slate500)]">
             {company.industry || "Unknown industry"}
             {company.domain ? ` · ${company.domain}` : ""}
+          </p>
+          <p className="mt-1.5 text-sm font-medium text-[var(--vbase-slate800)]">
+            {company.contact_count != null ? `${company.contact_count} contact${company.contact_count === 1 ? "" : "s"}` : "No contact count"}
           </p>
         </div>
       </div>
