@@ -115,7 +115,7 @@ export function CompaniesPage() {
       const data = await api.get<{ rows: any[]; count: number }>("/companies/export", {
         params: buildCompanyExportParams(filters),
       });
-      if (!data.rows?.length) throw new Error("No companies match these filters");
+      if (!data.rows?.length) return { message: "No companies match these filters", tone: "info" as const };
       downloadCsv(data.rows, "companies-export.csv");
       return `Exported ${data.count} compan${data.count === 1 ? "y" : "ies"}`;
     });

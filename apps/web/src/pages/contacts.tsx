@@ -101,7 +101,7 @@ export function ContactPage() {
       const data = await api.get<{ rows: any[]; count: number }>("/contacts/export", {
         params: buildContactExportParams({ search, filters }),
       });
-      if (!data.rows?.length) throw new Error("No contacts match these filters");
+      if (!data.rows?.length) return { message: "No contacts match these filters", tone: "info" as const };
       downloadCsv(data.rows, "contacts-export.csv");
       return `Exported ${data.count} contact${data.count === 1 ? "" : "s"}`;
     });

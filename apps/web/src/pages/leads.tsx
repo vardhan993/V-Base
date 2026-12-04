@@ -161,7 +161,7 @@ export function LeadsPage() {
       if (filters.lead_status) params.lead_status = filters.lead_status;
       if (filters.priority) params.priority = filters.priority;
       const data = await api.get<{ rows: any[]; count: number }>("/leads/export", { params });
-      if (!data.rows?.length) throw new Error("No leads match these filters");
+      if (!data.rows?.length) return { message: "No leads match these filters", tone: "info" as const };
       downloadCsv(data.rows, "leads-export.csv");
       return `Exported ${data.count} lead${data.count === 1 ? "" : "s"}`;
     });

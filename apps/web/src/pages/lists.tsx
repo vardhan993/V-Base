@@ -24,11 +24,14 @@ export function ListsPage() {
 
   useEffect(() => { fetchLists(); }, [fetchLists]);
 
-  const fetchListContacts = useCallback(async (id: number) => {
+  const fetchListContacts = useCallback(async (list: ContactList) => {
     try {
-      const data = await api.get<any>(`/lists/${id}/contacts`);
+      const data = await api.get<any>(`/lists/${list.id}/contacts`);
       setListContacts(data.items || []);
-      setSelectedList({ id, name: data.name, description: data.description, kind: data.kind } as any);
+      // The contacts endpoint returns only the page of items, not the list itself,
+      // so the name has to come from the lists response (otherwise the panel header
+      // is blank and the export filename throws on an undefined name).
+      setSelectedList({ id: list.id, name: list.name, description: list.description, kind: list.kind } as any);
     } catch (e) { console.error(e); }
   }, []);
 
@@ -44,7 +47,7 @@ export function ListsPage() {
     if (!selectedList) return;
     await api.delete(`/lists/${selectedList.id}/contacts`, { params: { contact_ids: contactIds } });
     toast("Removed from list", "success");
-    fetchListContacts(selectedList.id);
+    fetchListContacts(selectedList);
   };
 
   const { exporting, runExport } = useExport();
@@ -52,7 +55,7 @@ export function ListsPage() {
     if (!selectedList) return;
     runExport(async () => {
       const data = await api.get<{ items: any[] }>(`/lists/${selectedList.id}/contacts`);
-      if (!data.items?.length) throw new Error("This list has no contacts to export");
+      if (!data.items?.length) return { message: "This list has no contacts to export", tone: "info" as const };
       downloadCsv(data.items, `${selectedList.name.replace(/[^a-zA-Z0-9]/g, "_")}-contacts.csv`);
       return `Exported ${data.items.length} contact${data.items.length === 1 ? "" : "s"}`;
     });
@@ -81,7 +84,7 @@ export function ListsPage() {
                   {list.description && <p className="text-xs text-[var(--vbase-slate500)]">{list.description}</p>}
                 </div>
                 <span className="text-sm text-[var(--vbase-slate500)]">{list.contact_count || 0}</span>
-                <div className="flex items-center gap-1" onClick={() => fetchListContacts(list.id)}>
+                <div className="flex items-center gap-1" onClick={() => fetchListContacts(list)}>
                   <button aria-label={`Open ${list.name}`} className="vbase-btn vbase-btn-icon-sm vbase-btn-ghost">
                     <IconChevronRight className="h-4 w-4" />
                   </button>
