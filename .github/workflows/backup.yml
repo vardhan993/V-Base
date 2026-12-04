@@ -1,0 +1,54 @@
+name: Nightly database backup
+
+# Off-host safety net: dumps the production database to a GitHub Actions
+# artifact once a day, so recovery does not depend on someone remembering to
+# run a .bat file on a laptop. Artifacts are private to the repository and
+# retained for 30 days; for longer retention add an object-storage upload step.
+#
+# Required repository secret: DATABASE_URL (the Neon pooled DSN).
+
+on:
+  schedule:
+    # 02:17 UTC daily — off the hour so it does not queue behind other crons.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Dump and verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client (v16)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+
+      - name: Dump, verify archive and prune
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_DIR: ${{ runner.temp }}/backups
+        run: |
+          if [ -z "${DATABASE_URL}" ]; then
+            echo "DATABASE_URL secret is not set; skipping." >&2
+            exit 1
+          fi
+          chmod +x scripts/backup_postgres.sh
+          ./scripts/backup_postgres.sh "${BACKUP_DIR}"
+
+      - name: Upload dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: vbase-db-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/backups/*.dump
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Remind about the restore drill
+        run: |
+          echo "A restore has now been rehearsed against a scratch database?" \
+               "If not, run scripts/restore_postgres.sh — see docs/BACKUP.md."

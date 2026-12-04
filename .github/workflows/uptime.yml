@@ -1,0 +1,57 @@
+name: Uptime check
+
+# Watches the two live services from outside the infrastructure: the Render API
+# and the Freebuff Sites frontend. A failed scheduled run is reported to the
+# repository's watchers by GitHub, so an outage produces a notification instead
+# of waiting for a user to mention it.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: API and site respond
+    runs-on: ubuntu-latest
+    env:
+      API_ORIGIN: ${{ vars.API_ORIGIN || 'https://vbase-api.onrender.com' }}
+      SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://site-fafe76a2e2c045879621f2a17e8f3493.freebuff.page' }}
+    steps:
+      - name: API readiness (database included)
+        run: |
+          set -o pipefail
+          # Render free instances cold-start; allow up to ~60s before failing.
+          for attempt in $(seq 1 6); do
+            code=$(curl -sS -o /tmp/ready.json -w '%{http_code}' --max-time 20 "$API_ORIGIN/health/ready" || true)
+            echo "attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ] && grep -q '"status":"ok"' /tmp/ready.json; then
+              cat /tmp/ready.json
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::API readiness failed: $API_ORIGIN/health/ready"
+          cat /tmp/ready.json 2>/dev/null || true
+          exit 1
+
+      - name: API reachable through the site proxy
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_ORIGIN/api/v1/health")
+          echo "proxy HTTP $code"
+          [ "$code" = "200" ] || { echo "::error::Worker proxy did not reach the API"; exit 1; }
+
+      - name: Frontend serves its entry bundle
+        run: |
+          curl -sS --max-time 20 "$SITE_ORIGIN/" -o /tmp/index.html
+          grep -q 'assets/index-' /tmp/index.html || {
+            echo "::error::Frontend HTML has no entry bundle"
+            exit 1
+          }
+          entry=$(grep -o 'assets/index-[^"]*\.js' /tmp/index.html | head -1)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_ORIGIN/$entry")
+          echo "$entry HTTP $code"
+          [ "$code" = "200" ] || { echo "::error::Entry bundle is not served"; exit 1; }

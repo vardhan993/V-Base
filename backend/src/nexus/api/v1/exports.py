@@ -11,9 +11,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus.api.deps import get_current_user
+from nexus.core.audit import record_activity
 from nexus.core.db import get_session
 from nexus.core.permissions import require_permission
-from nexus.database import Company, Contact, ContactEmail, ContactPhone
+from nexus.database import ActivityLog, Company, Contact, ContactEmail, ContactPhone
 
 router = APIRouter(tags=["exports"])
 
@@ -33,6 +34,34 @@ def _vcard_escape(value: str) -> str:
 
 def _stamp() -> str:
     return datetime.datetime.now(datetime.UTC).strftime("%Y%m%d_%H%M%S")
+
+
+async def _record_export(
+    session: AsyncSession,
+    current_user: Any,
+    *,
+    kind: str,
+    row_count: int,
+    fmt: str,
+    **metadata: Any,
+) -> None:
+    """Write an audit entry for a download before the bytes are streamed.
+
+    Exporting contacts is the single most consequential action in a CRM: it
+    takes personal data out of the workspace's control. Recording who exported
+    what, when and from which IP is what lets an admin answer a data-subject or
+    security-review question later. The insert is committed on its own so it
+    survives even if the client aborts the download mid-stream.
+    """
+    await record_activity(
+        session,
+        action=f"export.{kind}",
+        user_id=getattr(current_user, "id", None),
+        entity_type=kind,
+        description=f"Exported {row_count} {kind.replace('_', ' ')} as {fmt.upper()}",
+        metadata={"kind": kind, "rows": row_count, "format": fmt, **metadata},
+    )
+    await session.commit()
 
 
 #: Cells starting with these characters are interpreted as formulas by Excel,
@@ -160,6 +189,7 @@ async def export_contacts(
     rows = [_contact_row(c, e, p) for c, e, p in pairs]
     columns = list(rows[0].keys()) if rows else ["id"]
     filename = f"contacts_{_stamp()}.{format}"
+    await _record_export(session, current_user, kind="contacts", row_count=len(rows), fmt=format)
     if format == "xlsx":
         return _xlsx_response(columns, rows, filename)
     return _csv_response(columns, rows, filename)
@@ -179,6 +209,7 @@ async def export_companies(
     rows = [_company_row(c) for c in (await session.execute(select(Company).where(Company.id.in_(id_list)))).scalars()]
     columns = list(rows[0].keys()) if rows else ["id"]
     filename = f"companies_{_stamp()}.{format}"
+    await _record_export(session, current_user, kind="companies", row_count=len(rows), fmt=format)
     if format == "xlsx":
         return _xlsx_response(columns, rows, filename)
     return _csv_response(columns, rows, filename)
@@ -222,11 +253,51 @@ async def contact_vcard(
     lines.append("END:VCARD")
 
     payload = "\r\n".join(lines) + "\r\n"
+    await _record_export(session, current_user, kind="contact_vcard", row_count=1, fmt="vcf", entity_id=contact.id)
     return StreamingResponse(
         iter([payload]),
         media_type="text/vcard",
         headers={
             "Content-Disposition": f'attachment; filename="contact_{contact_id}.vcf"',
             "Content-Length": str(len(payload)),
+            "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/exports/audit")
+async def export_audit(
+    limit: int = Query(20, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(get_current_user),
+):
+    """Recent exports, newest first, with who ran them and where from.
+
+    Gated on ``view_reports`` rather than ``export_records``: reading the log
+    must not require the very permission the log exists to hold accountable.
+    """
+    require_permission(current_user, "view_reports")
+    rows = (
+        (
+            await session.execute(
+                select(ActivityLog)
+                .where(ActivityLog.action.like("export.%"))
+                .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+                .limit(limit)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "action": row.action,
+            "description": row.description,
+            "user_id": row.user_id,
+            "ip_address": row.ip_address,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "metadata": row._metadata or {},
+        }
+        for row in rows
+    ]

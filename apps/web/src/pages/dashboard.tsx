@@ -42,6 +42,7 @@ export function DashboardPage() {
   const [phoneCoverage, setPhoneCoverage] = useState<any>(null);
   const [linkedinCoverage, setLinkedinCoverage] = useState<any>(null);
   const [activity, setActivity] = useState<any>(null);
+  const [crm, setCrm] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +93,21 @@ export function DashboardPage() {
     return () => { cancelled = true; };
   }, [days]);
 
+  // The deal forecast is fetched on its own so a failure there degrades to the
+  // empty state of one card instead of blanking the whole dashboard.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const c = await api.get<any>("/crm/dashboard");
+        if (!cancelled) setCrm(c);
+      } catch (e) {
+        if (!cancelled) setCrm(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   const empty = !loading && (!metrics || (!metrics.companies && !metrics.contacts));
 
   return (
@@ -131,8 +147,10 @@ export function DashboardPage() {
       ) : empty ? (
         <OnboardingCard />
       ) : (
-        <>
+        <div className="flex flex-col gap-6">
           <KpiRow metrics={metrics} pipeline={pipeline} emailCoverage={emailCoverage} industryCount={(byIndustry || []).length} />
+
+          <ForecastCard crm={crm} />
 
           <div className="grid gap-6 lg:grid-cols-3">
             <PipelineCard pipeline={pipeline} className="lg:col-span-2" />
@@ -149,7 +167,7 @@ export function DashboardPage() {
             <DepartmentCard data={byDepartment} />
             <LocationCard data={byLocation} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -246,6 +264,102 @@ function KpiRow({ metrics, pipeline, emailCoverage, industryCount }: { metrics: 
         </a>
       ))}
     </div>
+  );
+}
+
+const dealCurrency = new Intl.NumberFormat(undefined, {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+function money(value: number | null | undefined): string {
+  return dealCurrency.format(Number(value || 0));
+}
+
+/**
+ * Revenue view of the CRM.
+ *
+ * The pipeline snapshot counts *contacts* per stage — useful for data hygiene,
+ * useless for a forecast. Deals (opportunities) carry an amount, a stage
+ * probability and a close date, so the same dashboard can answer "what is
+ * this quarter worth?" without inventing a number: every figure below is
+ * aggregated by `/crm/dashboard` from the opportunities table.
+ */
+function ForecastCard({ crm }: { crm: any }) {
+  const p = crm?.pipeline;
+  const openCount = p?.open_count ?? 0;
+  const wonCount = p?.won_count ?? 0;
+  const lostCount = p?.lost_count ?? 0;
+  const closed = wonCount + lostCount;
+  const winRate = closed ? Math.round((wonCount / closed) * 100) : null;
+
+  if (!p || openCount + wonCount + lostCount === 0) {
+    return (
+      <section className="vbase-card flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h2 className="text-base font-semibold text-[var(--vbase-slate800)]">Deal forecast</h2>
+          <p className="mt-1 text-sm text-[var(--vbase-slate500)]">
+            No deals yet — add the first opportunity with a value and close date to see pipeline value and a
+            probability-weighted forecast here.
+          </p>
+        </div>
+        <a href="#/crm/opportunities" className="vbase-btn vbase-btn-primary vbase-btn-sm">
+          <IconPlus className="h-4 w-4" />
+          New deal
+        </a>
+      </section>
+    );
+  }
+
+  const stats = [
+    {
+      label: "Open pipeline",
+      value: money(p.pipeline_value),
+      foot: `${openCount} open deal${openCount === 1 ? "" : "s"}`,
+    },
+    {
+      label: "Weighted forecast",
+      value: money(p.weighted_forecast),
+      foot: "Probability-adjusted",
+    },
+    {
+      label: "Won",
+      value: money(p.won_value),
+      foot: `${wonCount} closed-won`,
+    },
+    {
+      label: "Average deal",
+      value: money(p.average_deal_size),
+      foot: winRate === null ? "No closed deals yet" : `${winRate}% win rate`,
+    },
+  ];
+
+  return (
+    <section className="vbase-card p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-[var(--vbase-slate800)]">Deal forecast</h2>
+          <p className="text-sm text-[var(--vbase-slate500)]">
+            Live from {openCount + wonCount + lostCount} deal{openCount + wonCount + lostCount === 1 ? "" : "s"} in the
+            pipeline
+          </p>
+        </div>
+        <a href="#/crm/opportunities" className="vbase-btn vbase-btn-ghost vbase-btn-sm">
+          Open deals
+          <IconArrowUpRight className="h-4 w-4" />
+        </a>
+      </div>
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-lg border border-[var(--vbase-border)] p-3">
+            <dt className="text-xs font-medium uppercase tracking-wider text-[var(--vbase-slate500)]">{s.label}</dt>
+            <dd className="mt-1 text-xl font-semibold tnum text-[var(--vbase-slate900)]">{s.value}</dd>
+            <dd className="mt-0.5 text-xs text-[var(--vbase-slate500)]">{s.foot}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

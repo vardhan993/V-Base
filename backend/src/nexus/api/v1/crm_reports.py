@@ -19,6 +19,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus.api.deps import get_current_user
+from nexus.core.audit import record_activity
 from nexus.core.db import get_session
 from nexus.core.permissions import apply_owner_scope, require_permission, role_of, sees_all_records
 from nexus.database import (
@@ -321,7 +322,10 @@ async def dashboard(
             "is_pinned": v.is_pinned,
             "last_viewed_at": v.last_viewed_at.isoformat() if v.last_viewed_at else None,
         }
-        for v in views
+        # `_rows` keeps the SQLAlchemy Row shape, so a single-entity select
+        # must be unpacked before attribute access; without the tuple unpack
+        # every user who had viewed a record got a 500 from this endpoint.
+        for (v,) in views
     ]
     pinned = [v for v in recent_views if v["is_pinned"]]
 
@@ -406,7 +410,9 @@ async def recent_views(
                 "view_count": v.view_count,
                 "last_viewed_at": v.last_viewed_at.isoformat() if v.last_viewed_at else None,
             }
-            for v in rows
+            # `_rows` keeps the Row shape; a single-entity select must be
+            # unpacked before attribute access.
+            for (v,) in rows
         ]
     }
 
@@ -846,10 +852,30 @@ async def export_report(
         writer = csv.DictWriter(buffer, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
+    await record_activity(
+        session,
+        action="export.report",
+        user_id=current_user.id,
+        entity_type="report",
+        description=f"Exported the {report} report ({len(rows)} rows)",
+        metadata={
+            "report": report,
+            "rows": len(rows),
+            "start": start.isoformat() if start else None,
+            "end": end.isoformat() if end else None,
+            "owner_id": owner_id,
+            "format": "csv",
+        },
+    )
+    await session.commit()
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="vbase-{report}.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="vbase-{report}.csv"',
+            # Report exports contain CRM records; keep them out of any cache.
+            "Cache-Control": "no-store",
+        },
     )
 
 
