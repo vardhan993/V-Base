@@ -55,6 +55,16 @@ class ChangePasswordRequest(BaseModel):
     confirm_password: str = Field(..., min_length=8, max_length=128)
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(..., min_length=10, max_length=200)
+    new_password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+
+
 class SessionCookie(BaseModel):
     key: str
     value: str

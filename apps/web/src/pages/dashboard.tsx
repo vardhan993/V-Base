@@ -267,14 +267,31 @@ function KpiRow({ metrics, pipeline, emailCoverage, industryCount }: { metrics: 
   );
 }
 
-const dealCurrency = new Intl.NumberFormat(undefined, {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 0,
-});
+const currencyFormats = new Map<string, Intl.NumberFormat>();
 
-function money(value: number | null | undefined): string {
-  return dealCurrency.format(Number(value || 0));
+/**
+ * Format an amount in the currency it was actually booked in.
+ *
+ * Deals carry their own currency; formatting a dollar deal with a rupee sign
+ * (or adding the two together) misstates the pipeline. Unknown codes fall back
+ * to a plain prefixed number rather than throwing inside render.
+ */
+function money(value: number | null | undefined, currency = "INR"): string {
+  const code = (currency || "INR").toUpperCase();
+  let format = currencyFormats.get(code);
+  if (!format) {
+    try {
+      format = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: code,
+        maximumFractionDigits: 0,
+      });
+    } catch {
+      return `${code} ${Number(value || 0).toLocaleString()}`;
+    }
+    currencyFormats.set(code, format);
+  }
+  return format.format(Number(value || 0));
 }
 
 /**
@@ -312,25 +329,30 @@ function ForecastCard({ crm }: { crm: any }) {
     );
   }
 
+  const headlineCurrency = p.currency || "INR";
+  const otherCurrencies: any[] = (p.pipeline_by_currency || []).filter(
+    (row: any) => row.currency !== headlineCurrency && (row.open_count > 0 || row.won_count > 0),
+  );
+
   const stats = [
     {
       label: "Open pipeline",
-      value: money(p.pipeline_value),
+      value: money(p.pipeline_value, headlineCurrency),
       foot: `${openCount} open deal${openCount === 1 ? "" : "s"}`,
     },
     {
       label: "Weighted forecast",
-      value: money(p.weighted_forecast),
+      value: money(p.weighted_forecast, headlineCurrency),
       foot: "Probability-adjusted",
     },
     {
       label: "Won",
-      value: money(p.won_value),
+      value: money(p.won_value, headlineCurrency),
       foot: `${wonCount} closed-won`,
     },
     {
       label: "Average deal",
-      value: money(p.average_deal_size),
+      value: money(p.average_deal_size, headlineCurrency),
       foot: winRate === null ? "No closed deals yet" : `${winRate}% win rate`,
     },
   ];
@@ -359,6 +381,23 @@ function ForecastCard({ crm }: { crm: any }) {
           </div>
         ))}
       </dl>
+      {otherCurrencies.length > 0 && (
+        <div className="mt-4 border-t border-[var(--vbase-border)] pt-3">
+          <p className="text-xs text-[var(--vbase-slate500)]">
+            Deals in other currencies are reported separately — the figures above are {headlineCurrency} only.
+          </p>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {otherCurrencies.map((row: any) => (
+              <li key={row.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--vbase-slate600)]">
+                <span className="w-10 font-semibold text-[var(--vbase-slate800)]">{row.currency}</span>
+                <span className="tnum">{money(row.pipeline_value, row.currency)} open</span>
+                <span className="tnum">{money(row.weighted_forecast, row.currency)} weighted</span>
+                <span className="tnum">{money(row.won_value, row.currency)} won</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

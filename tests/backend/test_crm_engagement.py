@@ -8,11 +8,25 @@ from .conftest import run_sql, unique
 # ---------------------------------------------------------------------------
 
 
+def _current_org() -> int:
+    """The signed-in test account's organization.
+
+    These helpers insert rows with raw SQL (bypassing the ORM), so they must
+    supply the tenant column themselves; a row with no organization is invisible
+    to every account by design.
+    """
+    return int(
+        run_sql(
+            "SELECT organization_id FROM users WHERE organization_id IS NOT NULL ORDER BY id DESC LIMIT 1"
+        )[0]["organization_id"]
+    )
+
+
 def _create_company() -> int:
     return int(
         run_sql(
-            "INSERT INTO companies (name) VALUES (:name) RETURNING id",
-            {"name": unique("Call Target Industries-")},
+            "INSERT INTO companies (name, organization_id) VALUES (:name, :org) RETURNING id",
+            {"name": unique("Call Target Industries-"), "org": _current_org()},
         )[0]["id"]
     )
 
@@ -21,9 +35,9 @@ def _create_contact(email: str, first: str = "Call", last: str = "Target") -> in
     """Insert a contact with a primary email row (sync test connection)."""
     company_id = _create_company()
     row = run_sql(
-        "INSERT INTO contacts (first_name, last_name, email, email_status, company_id) "
-        "VALUES (:first, :last, :email, 'valid', :company_id) RETURNING id",
-        {"first": first, "last": last, "email": email, "company_id": company_id},
+        "INSERT INTO contacts (first_name, last_name, email, email_status, company_id, organization_id) "
+        "VALUES (:first, :last, :email, 'valid', :company_id, :org) RETURNING id",
+        {"first": first, "last": last, "email": email, "company_id": company_id, "org": _current_org()},
     )
     contact_id = int(row[0]["id"])
     run_sql(
@@ -199,14 +213,16 @@ def test_campaign_suppression_flags_unsubscribed(auth_client):
     company_id = _create_company()
     ok_id = int(
         run_sql(
-            "INSERT INTO contacts (first_name, last_name, email, email_status, company_id) VALUES ('Ok','Guy',:email,'valid',:cid) RETURNING id",
-            {"email": ok_email, "cid": company_id},
+            "INSERT INTO contacts (first_name, last_name, email, email_status, company_id, organization_id) "
+            "VALUES ('Ok','Guy',:email,'valid',:cid,:org) RETURNING id",
+            {"email": ok_email, "cid": company_id, "org": _current_org()},
         )[0]["id"]
     )
     gone_id = int(
         run_sql(
-            "INSERT INTO contacts (first_name, last_name, email, email_status, company_id) VALUES ('Gone','Guy',:email,'valid',:cid) RETURNING id",
-            {"email": gone_email, "cid": company_id},
+            "INSERT INTO contacts (first_name, last_name, email, email_status, company_id, organization_id) "
+            "VALUES ('Gone','Guy',:email,'valid',:cid,:org) RETURNING id",
+            {"email": gone_email, "cid": company_id, "org": _current_org()},
         )[0]["id"]
     )
     # Ok: primary email valid -> stays pending. Gone: unsubscribed -> suppressed.

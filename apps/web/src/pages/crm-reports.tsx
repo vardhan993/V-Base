@@ -76,9 +76,9 @@ export function CrmReportsPage() {
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi label="Won value" value={formatMoney(data.won_lost.won.value)} note={`${data.won_lost.won.count} deals · realised`} />
+            <Kpi label="Won value" value={formatMoney(data.won_lost.won.value, data.won_lost.currency)} note={`${data.won_lost.won.count} deals · realised`} />
             <Kpi label="Win rate" value={data.won_lost.win_rate == null ? "—" : `${data.won_lost.win_rate}%`} note="won ÷ (won + lost)" />
-            <Kpi label="Open pipeline" value={formatMoney(data.won_lost.open.value)} note={`${data.won_lost.open.count} deals · not revenue`} />
+            <Kpi label="Open pipeline" value={formatMoney(data.won_lost.open.value, data.won_lost.currency)} note={`${data.won_lost.open.count} deals · not revenue`} />
             <Kpi label="Avg sales cycle" value={data.sales_cycle_days == null ? "—" : `${data.sales_cycle_days} d`} note="deal created → won" />
           </div>
 
@@ -118,7 +118,7 @@ export function CrmReportsPage() {
 
             <Panel title="Pipeline by stage">
               {data.pipeline_by_stage.map((row) => (
-                <Bar key={`${row.pipeline}-${row.stage}`} label={`${row.stage} (${row.deals})`} value={row.value} max={Math.max(1, ...data.pipeline_by_stage.map((b) => b.value))} money />
+                <Bar key={`${row.pipeline}-${row.stage}-${row.currency}`} label={`${row.stage} (${row.deals})`} value={row.value} max={Math.max(1, ...data.pipeline_by_stage.map((b) => b.value))} money currency={row.currency} />
               ))}
               {!data.pipeline_by_stage.length && <p className="text-xs text-[var(--vbase-slate400)]">No open deals.</p>}
             </Panel>
@@ -128,12 +128,17 @@ export function CrmReportsPage() {
                 {(["won", "open", "lost"] as const).map((key) => (
                   <div key={key} className="rounded-md bg-[var(--vbase-bg-alt)] p-2">
                     <p className="text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">{key}</p>
-                    <p className="mt-1 text-sm font-semibold">{formatMoney(data.won_lost[key].value)}</p>
+                    <p className="mt-1 text-sm font-semibold">{formatMoney(data.won_lost[key].value, data.won_lost.currency)}</p>
                     <p className="text-[11px] text-[var(--vbase-slate400)]">{data.won_lost[key].count} deals</p>
                   </div>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-[var(--vbase-slate500)]">Average won deal: {formatMoney(data.won_lost.average_deal_size)}</p>
+              <p className="mt-2 text-xs text-[var(--vbase-slate500)]">Average won deal: {formatMoney(data.won_lost.average_deal_size, data.won_lost.currency)}</p>
+              {data.won_lost.mixed_currencies && (
+                <p className="mt-1 text-xs text-[var(--vbase-slate400)]">
+                  Deals in other currencies are reported separately; these figures are {data.won_lost.currency} only.
+                </p>
+              )}
               <h3 className="mt-3 text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">Loss reasons</h3>
               {data.loss_reasons.length ? data.loss_reasons.map((row) => (
                 <Bar key={row.reason} label={row.reason} value={row.count} max={Math.max(...data.loss_reasons.map((b) => b.count))} />
@@ -237,13 +242,13 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Bar({ label, value, max, money }: { label: string; value: number; max: number; money?: boolean }) {
+function Bar({ label, value, max, money, currency }: { label: string; value: number; max: number; money?: boolean; currency?: string }) {
   const pct = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
   return (
     <div className="mt-1.5">
       <div className="flex items-center justify-between text-xs">
         <span className="truncate text-[var(--vbase-slate600)]">{label}</span>
-        <span className="tabular-nums text-[var(--vbase-slate500)]">{money ? formatMoney(value) : value}</span>
+        <span className="tabular-nums text-[var(--vbase-slate500)]">{money ? formatMoney(value, currency) : value}</span>
       </div>
       <div className="mt-0.5 h-1.5 rounded-full bg-[var(--vbase-bg-alt)]">
         <div className="h-1.5 rounded-full bg-[var(--vbase-indigo)]" style={{ width: `${pct}%` }} />

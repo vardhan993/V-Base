@@ -171,10 +171,34 @@ class SearchableMixin:
 # ---------------------------------------------------------------------------
 
 
+class Organization(Base):
+    """A tenant.
+
+    Each company is one organization. Every CRM row points at exactly one, and
+    the request's organization comes from the signed-in user — never from a
+    header, query parameter or client-supplied id.
+    """
+
+    __tablename__ = "organizations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
+    created_at: Mapped[datetime.datetime] = _created_at_column()
+    updated_at: Mapped[datetime.datetime] = _updated_at_column()
+
+    users: Mapped[list[User]] = relationship("User", back_populates="organization")
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: Tenant this account belongs to. All of its CRM rows share the value.
+    organization_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False, index=True)
     username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -198,6 +222,7 @@ class User(Base):
     sessions: Mapped[list[AuthSession]] = relationship(
         "AuthSession", back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    organization: Mapped[Organization | None] = relationship("Organization", back_populates="users")
 
 
 class AuthSession(Base):
@@ -225,6 +250,28 @@ class AuthSession(Base):
     user: Mapped[User] = relationship("User", back_populates="sessions")
 
 
+class PasswordResetToken(Base):
+    """Single-use password reset token.
+
+    Only the SHA-256 hash of the token is persisted: a database dump cannot be
+    replayed against the reset form. Tokens expire, are marked used on first
+    success, and a fresh request supersedes any outstanding one.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    used_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    requested_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime.datetime] = _created_at_column()
+    updated_at: Mapped[datetime.datetime] = _updated_at_column()
+
+    __table_args__ = (Index("ix_password_reset_tokens_user", "user_id", "created_at"),)
+
+
 # ---------------------------------------------------------------------------
 # Companies and contacts
 # ---------------------------------------------------------------------------
@@ -236,6 +283,10 @@ class Company(SearchableMixin, Base):
     __search_trgm_columns__ = ("name", "domain", "industry", "city")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: Owning tenant. Rows are filtered by this on every ORM query.
+    organization_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
     website: Mapped[str | None] = mapped_column(String(500), nullable=True)
     domain: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -316,6 +367,9 @@ class Contact(SearchableMixin, Base):
     __search_trgm_columns__ = ("full_name", "email", "job_title", "company_name")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    organization_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     first_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     last_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
@@ -532,6 +586,9 @@ class Lead(SearchableMixin, Base):
     __search_trgm_columns__ = ("full_name", "email", "company_name", "job_title")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    organization_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     first_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     last_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
@@ -1360,6 +1417,7 @@ class SettingsRow(Base):
 SNAPSHOT_TABLES: tuple[str, ...] = (
     "users",
     "sessions",
+    "password_reset_tokens",
     "tags",
     "companies",
     "contacts",

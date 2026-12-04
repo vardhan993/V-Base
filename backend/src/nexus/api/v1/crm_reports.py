@@ -131,43 +131,67 @@ async def dashboard(
 
     leads_by_stage = [{"label": s, "value": lifecycle_counts.get(s, 0)} for s in LEAD_STAGES]
 
+    # Deals carry their own currency, so summing them into one "pipeline value"
+    # adds rupees to dollars and produces a number that means nothing. Aggregate
+    # per currency first; the headline figures are then the largest currency and
+    # every other currency is reported separately instead of being folded in.
     pipeline_rows = _rows(
         await session.execute(
             select(
                 Opportunity.status,
+                Opportunity.currency,
                 func.count(Opportunity.id),
                 func.coalesce(func.sum(Opportunity.amount), 0),
                 func.coalesce(func.sum(Opportunity.amount * Opportunity.probability / 100.0), 0),
             )
             .where(Opportunity.is_archived.is_(False))
-            .group_by(Opportunity.status)
+            .group_by(Opportunity.status, Opportunity.currency)
         )
     )
-    pipeline = {
-        "open_count": 0,
-        "pipeline_value": 0.0,
-        "weighted_forecast": 0.0,
-        "won_count": 0,
-        "won_value": 0.0,
-        "lost_count": 0,
-        "lost_value": 0.0,
-        "average_deal_size": 0.0,
-    }
-    for status_value, count, total, weighted in pipeline_rows:
+
+    def currency_bucket(code: str) -> dict[str, Any]:
+        return {
+            "currency": code,
+            "open_count": 0,
+            "pipeline_value": 0.0,
+            "weighted_forecast": 0.0,
+            "won_count": 0,
+            "won_value": 0.0,
+            "lost_count": 0,
+            "lost_value": 0.0,
+            "average_deal_size": 0.0,
+        }
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for status_value, currency, count, total, weighted in pipeline_rows:
+        code = (currency or "INR").upper()
+        bucket = buckets.setdefault(code, currency_bucket(code))
         if status_value == "open":
-            pipeline["open_count"] += int(count)
-            pipeline["pipeline_value"] += float(total or 0)
-            pipeline["weighted_forecast"] += float(weighted or 0)
+            bucket["open_count"] += int(count)
+            bucket["pipeline_value"] += float(total or 0)
+            bucket["weighted_forecast"] += float(weighted or 0)
         elif status_value == "won":
-            pipeline["won_count"] += int(count)
-            pipeline["won_value"] += float(total or 0)
+            bucket["won_count"] += int(count)
+            bucket["won_value"] += float(total or 0)
         elif status_value == "lost":
-            pipeline["lost_count"] += int(count)
-            pipeline["lost_value"] += float(total or 0)
-    if pipeline["won_count"]:
-        pipeline["average_deal_size"] = round(pipeline["won_value"] / pipeline["won_count"], 2)
-    for key in ("pipeline_value", "weighted_forecast", "won_value", "lost_value"):
-        pipeline[key] = round(pipeline[key], 2)
+            bucket["lost_count"] += int(count)
+            bucket["lost_value"] += float(total or 0)
+
+    currency_rows: list[dict[str, Any]] = []
+    for bucket in buckets.values():
+        if bucket["won_count"]:
+            bucket["average_deal_size"] = round(bucket["won_value"] / bucket["won_count"], 2)
+        for key in ("pipeline_value", "weighted_forecast", "won_value", "lost_value"):
+            bucket[key] = round(bucket[key], 2)
+        currency_rows.append(bucket)
+    currency_rows.sort(key=lambda b: (b["pipeline_value"], b["won_value"]), reverse=True)
+
+    pipeline = {
+        **(currency_rows[0] if currency_rows else currency_bucket("INR")),
+        "pipeline_by_currency": currency_rows,
+        "currencies": [b["currency"] for b in currency_rows],
+        "mixed_currencies": len(currency_rows) > 1,
+    }
 
     upcoming_stmt = (
         select(Activity.type, func.count(Activity.id))
@@ -581,6 +605,7 @@ async def build_report(
                 PipelineStage.name,
                 PipelineStage.position,
                 PipelineStage.probability,
+                Opportunity.currency,
                 func.count(Opportunity.id),
                 func.coalesce(func.sum(Opportunity.amount), 0),
                 func.coalesce(func.sum(Opportunity.amount * Opportunity.probability / 100.0), 0),
@@ -594,7 +619,15 @@ async def build_report(
                     Opportunity.is_archived.is_(False),
                 ),
             )
-            .group_by(Pipeline.name, PipelineStage.name, PipelineStage.position, PipelineStage.probability, Pipeline.id, PipelineStage.id)
+            .group_by(
+                Pipeline.name,
+                PipelineStage.name,
+                PipelineStage.position,
+                PipelineStage.probability,
+                Opportunity.currency,
+                Pipeline.id,
+                PipelineStage.id,
+            )
             .order_by(Pipeline.id, PipelineStage.position)
         )
     )
@@ -604,9 +637,12 @@ async def build_report(
             "stage": row[1],
             "position": row[2],
             "probability": row[3],
-            "deals": int(row[4]),
-            "value": float(row[5] or 0),
-            "weighted": float(row[6] or 0),
+            # One row per stage *and currency*: a stage holding rupee and dollar
+            # deals yields two rows instead of one meaningless total.
+            "currency": (row[4] or "INR").upper(),
+            "deals": int(row[5]),
+            "value": float(row[6] or 0),
+            "weighted": float(row[7] or 0),
         }
         for row in stage_value_rows
     ]
@@ -619,39 +655,76 @@ async def build_report(
     if owner is not None:
         opp_filters.append(Opportunity.owner_id == owner)
 
+    # Same rule as the dashboard: never add two currencies together. Values are
+    # reported per currency, and the headline figures are the largest currency.
     won_rows = _rows(
         await session.execute(
-            select(Opportunity.status, func.count(Opportunity.id), func.coalesce(func.sum(Opportunity.amount), 0))
+            select(
+                Opportunity.status,
+                Opportunity.currency,
+                func.count(Opportunity.id),
+                func.coalesce(func.sum(Opportunity.amount), 0),
+            )
             .where(and_(*opp_filters))
-            .group_by(Opportunity.status)
+            .group_by(Opportunity.status, Opportunity.currency)
         )
     )
-    won_lost = {
-        "won": {"count": 0, "value": 0.0},
-        "lost": {"count": 0, "value": 0.0},
-        "open": {"count": 0, "value": 0.0},
+
+    def empty_status_map() -> dict[str, dict[str, float]]:
+        return {key: {"count": 0, "value": 0.0} for key in ("won", "lost", "open")}
+
+    won_by_currency: dict[str, dict[str, dict[str, float]]] = {}
+    for status_value, currency, count, total in won_rows:
+        code = (currency or "INR").upper()
+        bucket = won_by_currency.setdefault(code, empty_status_map())
+        if status_value in bucket:
+            bucket[status_value]["count"] += int(count)
+            bucket[status_value]["value"] += float(total or 0)
+
+    currency_won = []
+    for code, bucket in won_by_currency.items():
+        total_value = sum(bucket[key]["value"] for key in bucket)
+        currency_won.append((total_value, code, bucket))
+    currency_won.sort(reverse=True)
+
+    primary_bucket = currency_won[0][2] if currency_won else empty_status_map()
+    won_lost: dict[str, Any] = {
+        **{key: dict(primary_bucket[key]) for key in ("won", "lost", "open")},
+        "currency": currency_won[0][1] if currency_won else "INR",
+        "by_currency": [
+            {"currency": code, **{key: dict(bucket[key]) for key in ("won", "lost", "open")}}
+            for _, code, bucket in currency_won
+        ],
+        "mixed_currencies": len(currency_won) > 1,
     }
-    for status_value, count, total in won_rows:
-        won_lost[status_value] = {"count": int(count), "value": float(total or 0)}
-    won_lost["win_rate"] = (
-        round(100 * won_lost["won"]["count"] / (won_lost["won"]["count"] + won_lost["lost"]["count"]), 1)
-        if (won_lost["won"]["count"] + won_lost["lost"]["count"])
-        else None
-    )
+    total_won = sum(bucket["won"]["count"] for _, _, bucket in currency_won)
+    total_lost = sum(bucket["lost"]["count"] for _, _, bucket in currency_won)
+    won_lost["win_rate"] = round(100 * total_won / (total_won + total_lost), 1) if (total_won + total_lost) else None
     won_lost["average_deal_size"] = (
         round(won_lost["won"]["value"] / won_lost["won"]["count"], 2) if won_lost["won"]["count"] else 0.0
     )
 
     loss_rows = _rows(
         await session.execute(
-            select(Opportunity.loss_reason, func.count(Opportunity.id), func.coalesce(func.sum(Opportunity.amount), 0))
+            select(
+                Opportunity.loss_reason,
+                Opportunity.currency,
+                func.count(Opportunity.id),
+                func.coalesce(func.sum(Opportunity.amount), 0),
+            )
             .where(Opportunity.status == "lost", *opp_filters)
-            .group_by(Opportunity.loss_reason)
+            .group_by(Opportunity.loss_reason, Opportunity.currency)
             .order_by(func.count(Opportunity.id).desc())
         )
     )
     loss_reasons = [
-        {"reason": row[0] or "Not recorded", "count": int(row[1]), "value": float(row[2] or 0)} for row in loss_rows
+        {
+            "reason": row[0] or "Not recorded",
+            "currency": (row[1] or "INR").upper(),
+            "count": int(row[2]),
+            "value": float(row[3] or 0),
+        }
+        for row in loss_rows
     ]
 
     cycle_stmt = select(

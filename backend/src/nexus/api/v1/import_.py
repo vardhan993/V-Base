@@ -23,6 +23,7 @@ from nexus.core.config import settings
 from nexus.core.db import get_session
 from nexus.core.exceptions import BadRequestError, ImportError
 from nexus.core.phones import canonical_for_matching, normalize_phone
+from nexus.core.tenancy import organization_scope
 from nexus.database import (
     Company,
     Contact,
@@ -32,6 +33,7 @@ from nexus.database import (
     ImportErrorRow,
     ImportJob,
     ImportRow,
+    User,
 )
 
 router = APIRouter(tags=["import"])
@@ -810,6 +812,63 @@ async def run_import(
     await session.refresh(job)
 
     return _job_summary(job)
+
+
+@router.post("/import/queue/{job_id}", status_code=status.HTTP_202_ACCEPTED)
+async def queue_import(
+    job_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(get_current_user),
+):
+    """Hand a large import to the worker instead of holding the request open.
+
+    The job is marked ``queued`` and the caller gets 202 immediately. A separate
+    worker process (``python -m nexus.commands.import_worker``) picks it up and
+    runs exactly the same row loop as ``/import/run``, committing in batches, so
+    progress and the error report behave identically. Queueing is idempotent: a
+    job that is already queued or running is reported, not queued twice.
+    """
+    job = await _owned_job(session, job_id, current_user.id)
+    if not job.mapping:
+        raise BadRequestError("Map the columns before queueing this import")
+    if job.status in ("queued", "running"):
+        return {"job_id": job.id, "status": job.status, "queued": False, "message": "This import is already in progress"}
+
+    job.status = "queued"
+    job.error_summary = None
+    await record_activity(
+        session,
+        action="import_queued",
+        user_id=current_user.id,
+        entity_type="import_jobs",
+        entity_id=job.id,
+        description=f"Queued import {job.filename} for the background worker",
+        metadata={"strategy": job.strategy, "update_mode": job.update_mode},
+    )
+    await session.commit()
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "queued": True,
+        "message": "Queued. Progress is available from /import/progress/{id}.",
+    }
+
+
+async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str, Any]:
+    """Run a queued import outside an HTTP request.
+
+    Deliberately delegates to the API handler: a second copy of the row loop
+    would drift from the one the synchronous endpoint uses. The creator's
+    organization is bound first so every query in the run stays inside the
+    tenant that queued it.
+    """
+    if job.created_by_id is None:
+        raise ImportError("The import has no owner to run as")
+    owner = await session.get(User, job.created_by_id)
+    if owner is None:
+        raise ImportError("The import owner no longer exists")
+    with organization_scope(owner.organization_id):
+        return await run_import(job.id, False, session=session, current_user=owner)
 
 
 @router.get("/import/progress/{job_id}")

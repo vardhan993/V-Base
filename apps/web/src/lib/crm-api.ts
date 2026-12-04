@@ -251,6 +251,8 @@ export interface ReportData {
     stage: string;
     position: number;
     probability: number;
+    /** One row per stage *and* currency: amounts are never added across currencies. */
+    currency: string;
     deals: number;
     value: number;
     weighted: number;
@@ -259,10 +261,19 @@ export interface ReportData {
     won: { count: number; value: number };
     lost: { count: number; value: number };
     open: { count: number; value: number };
+    /** The headline currency; the figures above are this currency only. */
+    currency: string;
+    by_currency: {
+      currency: string;
+      won: { count: number; value: number };
+      lost: { count: number; value: number };
+      open: { count: number; value: number };
+    }[];
+    mixed_currencies: boolean;
     win_rate: number | null;
     average_deal_size: number;
   };
-  loss_reasons: { reason: string; count: number; value: number }[];
+  loss_reasons: { reason: string; currency: string; count: number; value: number }[];
   sales_cycle_days: number;
   activities: Record<string, Record<string, number>>;
   activity_by_owner: { user_id: number; name: string; activities: number }[];

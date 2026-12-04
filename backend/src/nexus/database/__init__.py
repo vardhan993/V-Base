@@ -40,6 +40,8 @@ from nexus.database.models import (
     LeadTag,
     ListCompany,
     ListContact,
+    Organization,
+    PasswordResetToken,
     SavedSearch,
     SavedView,
     SearchableMixin,
@@ -75,8 +77,10 @@ from nexus.database.crm_models import (
 
 __all__ = [
     "Base",
+    "Organization",
     "User",
     "AuthSession",
+    "PasswordResetToken",
     "Company",
     "Contact",
     "ContactEmail",

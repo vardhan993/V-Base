@@ -14,6 +14,12 @@ import { Loader2 } from "lucide-react";
 // the route you land on; the rest are fetched on first navigation.
 const LoginPage = lazy(() => import("@/pages/login").then((m) => ({ default: m.LoginPage })));
 const SignupPage = lazy(() => import("@/pages/signup").then((m) => ({ default: m.SignupPage })));
+const ForgotPasswordPage = lazy(() =>
+  import("@/pages/forgot-password").then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import("@/pages/reset-password").then((m) => ({ default: m.ResetPasswordPage }))
+);
 const DashboardPage = lazy(() => import("@/pages/dashboard").then((m) => ({ default: m.DashboardPage })));
 const PipelinePage = lazy(() => import("@/pages/pipeline").then((m) => ({ default: m.PipelinePage })));
 const TasksPage = lazy(() => import("@/pages/tasks").then((m) => ({ default: m.TasksPage })));
@@ -119,7 +125,7 @@ function AppShell() {
   // "/" (the landing page) is matched exactly so the app keeps its sidebar at
   // every in-app route.
   const isPublicRoute =
-    ["/login", "/signup", "/landing", "/privacy", "/terms"].some((p) =>
+    ["/login", "/signup", "/landing", "/privacy", "/terms", "/forgot-password", "/reset-password"].some((p) =>
       location.pathname.startsWith(p)
     ) || location.pathname === "/";
 
@@ -206,6 +212,22 @@ function AppShell() {
               element={
                 <Suspense fallback={<LoadingScreen />}>
                   <SignupPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/forgot-password"
+              element={
+                <Suspense fallback={<LoadingScreen />}>
+                  <ForgotPasswordPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/reset-password"
+              element={
+                <Suspense fallback={<LoadingScreen />}>
+                  <ResetPasswordPage />
                 </Suspense>
               }
             />

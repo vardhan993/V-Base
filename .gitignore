@@ -66,3 +66,7 @@ apps/web/.wrangler/
 # Scratch/runtime output that must never be committed.
 tmp/
 .local-secrets/
+
+# Playwright output from `npm run test:e2e`.
+apps/web/test-results/
+apps/web/playwright-report/

@@ -79,6 +79,11 @@ export function LoginPage() {
             required
           />
         </div>
+        <div className="-mt-1 text-right">
+          <Link to="/forgot-password" className="text-xs font-medium text-[var(--vbase-indigo)] hover:underline">
+            Forgot password?
+          </Link>
+        </div>
         <button type="submit" disabled={loading} data-loading={loading} className="vbase-btn-primary vbase-btn-lg mt-1 w-full">
           {loading ? (
             <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>

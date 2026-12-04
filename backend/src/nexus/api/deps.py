@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nexus.core import tenancy
 from nexus.core.config import settings
 from nexus.core.db import get_session
 from nexus.core.security import hash_token
@@ -62,11 +64,19 @@ async def get_current_session(
 async def get_current_user(
     auth_session: AuthSession = Depends(get_current_session),
     session: AsyncSession = Depends(get_session),
-) -> User:
+) -> AsyncIterator[User]:
     user = await session.get(User, auth_session.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is inactive")
-    return user
+    # Bind the tenant for the rest of this request: every ORM query from here on
+    # is filtered to the account's organization (see nexus.core.tenancy). The
+    # binding is released when the request ends so it cannot leak into the next
+    # task that reuses this thread or event loop.
+    token = tenancy.bind_organization(user.organization_id)
+    try:
+        yield user
+    finally:
+        tenancy.reset_organization(token)
 
 
 async def require_superuser(current_user: User = Depends(get_current_user)) -> User:
