@@ -41,7 +41,7 @@ jobs:
           ./scripts/backup_postgres.sh "${BACKUP_DIR}"
 
       - name: Upload dump
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vbase-db-backup-${{ github.run_id }}
           path: ${{ runner.temp }}/backups/*.dump
