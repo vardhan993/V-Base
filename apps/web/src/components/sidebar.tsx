@@ -33,7 +33,10 @@ import {
 } from "@/lib/icons";
 
 /** One entry per route; grouped so 20 links stay scannable. */
-const GROUPS: { label: string; items: { to: string; label: string; icon: any; exact?: boolean }[] }[] = [
+const GROUPS: {
+  label: string;
+  items: { to: string; label: string; icon: any; exact?: boolean; adminOnly?: boolean }[];
+}[] = [
   {
     label: "Overview",
     items: [
@@ -54,7 +57,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: any; ex
       { to: "/crm/reports", label: "CRM Reports", icon: IconBarChart3 },
       { to: "/crm/segments", label: "Segments", icon: IconFilter },
       { to: "/crm/team", label: "Team & Permissions", icon: IconShieldCheck },
-      { to: "/crm/scoring", label: "Lead Scoring", icon: IconSparkles },
+      { to: "/crm/scoring", label: "Lead Scoring", icon: IconSparkles, adminOnly: true },
     ],
   },
   {
@@ -85,7 +88,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: any; ex
       { to: "/sequences", label: "Sequences", icon: IconMailPlus },
       { to: "/analytics", label: "Analytics", icon: IconActivity },
       { to: "/activity", label: "Activity", icon: IconActivity },
-      { to: "/backup", label: "Backup & Restore", icon: IconDatabase },
+      { to: "/backup", label: "Backup & Restore", icon: IconDatabase, adminOnly: true },
       { to: "/billing", label: "Plan & Billing", icon: IconStar, exact: false },
       { to: "/settings", label: "Settings", icon: IconSettings },
     ],
@@ -100,6 +103,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: any; ex
 
 export function Sidebar() {
   const { collapsed, toggle, mobileOpen, setMobileOpen } = useSidebarStore();
+  const isOperator = Boolean(useAuthStore((s) => s.user?.is_superuser));
   const location = useLocation();
 
   // Any navigation closes the phone drawer.
@@ -159,6 +163,9 @@ export function Sidebar() {
             {!collapsed && <div className="vbase-sidebar-group">{group.label}</div>}
             {collapsed && <div className="mx-auto my-3 h-px w-8 bg-white/10" />}
             {group.items.map((item) => {
+              // Operator screens are not advertised to other roles. The API still
+              // refuses them, so this only keeps the menu honest.
+              if (item.adminOnly && !isOperator) return null;
               const isActive = item.exact
                 ? location.pathname === item.to
                 : location.pathname.startsWith(item.to);

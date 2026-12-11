@@ -34,7 +34,9 @@ services:
     # head. `nexus.commands.migrate` fails loudly if PostgreSQL is unreachable,
     # which stops a broken deploy from serving traffic.
     buildCommand: pip install --upgrade pip && pip install .
-    startCommand: python -m nexus.commands.migrate upgrade && uvicorn nexus.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    # ``--no-server-header`` stops the process from advertising its server and
+    # version on every response.
+    startCommand: python -m nexus.commands.migrate upgrade && uvicorn nexus.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --no-server-header
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7

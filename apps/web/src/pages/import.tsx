@@ -36,6 +36,8 @@ interface ImportOptions {
   target_fields: { company: string[]; contact: string[] };
   max_upload_bytes: number;
   allowed_extensions: string[];
+  /** At or above this row count the run is queued for the background worker. */
+  queue_threshold_rows: number;
 }
 
 interface UploadResult {
@@ -178,6 +180,7 @@ export function ImportPage() {
   const [result, setResult] = useState<JobSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<CustomFieldDef[]>([]);
+  const [queued, setQueued] = useState(false);
 
   useEffect(() => {
     api
@@ -200,6 +203,7 @@ export function ImportPage() {
     setPlan(null);
     setResult(null);
     setBusy(null);
+    setQueued(false);
     setStep("upload");
   }, []);
 
@@ -296,9 +300,44 @@ export function ImportPage() {
     }
   };
 
+  // Large files are queued: the request returns at once and the background
+  // runner does the work, so a proxy timeout cannot cut the import in half.
+  const queueThreshold = options?.queue_threshold_rows ?? 2000;
+  const willQueue = (plan?.rows_total ?? 0) >= queueThreshold;
+
+  const onQueuedFinished = useCallback((summary: JobSummary) => {
+    setQueued(false);
+    setResult(summary);
+    setStep("done");
+    toast(
+      `Import finished — ${summary.rows_added ?? 0} added, ${summary.rows_updated ?? 0} updated`,
+      "success"
+    );
+  }, []);
+
   const runImport = async () => {
     if (!upload) return;
     setStep("running");
+
+    if (willQueue) {
+      setQueued(true);
+      try {
+        await api.post(`/import/queue/${upload.job_id}`);
+        toast(
+          `${(plan?.rows_total ?? 0).toLocaleString()} rows queued — the background worker will run this import`,
+          "success"
+        );
+      } catch (e: any) {
+        setQueued(false);
+        toast(e?.data?.detail || e?.message || "Could not queue this import", "error");
+        setStep("review");
+      }
+      // Progress is polled while the job is queued and running; the page moves
+      // to the results step when the job finishes.
+      return;
+    }
+
+    setQueued(false);
     try {
       const summary = await api.post<JobSummary>(`/import/run/${upload.job_id}`, undefined, {
         params: { allow_duplicate_creates: allowDuplicateCreates },
@@ -414,6 +453,7 @@ export function ImportPage() {
           strategy={strategy}
           updateMode={updateMode}
           allowDuplicateCreates={allowDuplicateCreates}
+          willQueue={willQueue}
           busy={busy}
           onBack={() => setStep("mapping")}
           onRefresh={runDryRun}
@@ -421,7 +461,13 @@ export function ImportPage() {
         />
       )}
 
-      {step === "running" && upload && <RunningStep jobId={upload.job_id} />}
+      {step === "running" && upload && (
+        <RunningStep
+          jobId={upload.job_id}
+          queued={queued}
+          onFinished={queued ? onQueuedFinished : undefined}
+        />
+      )}
 
       {step === "done" && result && <ResultStep job={result} onReset={reset} onHistory={() => setStep("history")} />}
 
@@ -1045,6 +1091,7 @@ function ReviewStep({
   strategy,
   updateMode,
   allowDuplicateCreates,
+  willQueue,
   busy,
   onBack,
   onRefresh,
@@ -1054,6 +1101,7 @@ function ReviewStep({
   strategy: string;
   updateMode: string;
   allowDuplicateCreates: boolean;
+  willQueue: boolean;
   busy: string | null;
   onBack: () => void;
   onRefresh: () => void;
@@ -1192,14 +1240,27 @@ function ReviewStep({
         <div className="flex items-center gap-3">
           <span className="text-sm text-[var(--vbase-slate500)]">
             {willWrite} record{willWrite === 1 ? "" : "s"} will be written
+            {willQueue && (
+              <>
+                {" "}
+                <span className="text-[var(--vbase-slate400)]">
+                  · {plan.rows_total.toLocaleString()} rows run in the background
+                </span>
+              </>
+            )}
           </span>
           <button
             onClick={onRun}
             disabled={busy === "run" || willWrite === 0}
             className="vbase-btn-primary flex items-center gap-1.5"
+            title={
+              willQueue
+                ? "Hand this file to the background worker and keep the page open for progress"
+                : undefined
+            }
           >
             {busy === "run" ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconCheck className="h-4 w-4" />}
-            <span>Run import</span>
+            <span>{willQueue ? "Queue import" : "Run import"}</span>
           </button>
         </div>
       </div>
@@ -1230,7 +1291,17 @@ function PlanStat({ label, value, tone }: { label: string; value: number; tone?:
 // Step 5 — running with live progress
 // ---------------------------------------------------------------------------
 
-function RunningStep({ jobId }: { jobId: number }) {
+const ACTIVE_IMPORT_STATUSES = ["queued", "pending", "running"];
+
+function RunningStep({
+  jobId,
+  queued,
+  onFinished,
+}: {
+  jobId: number;
+  queued: boolean;
+  onFinished?: (job: JobSummary) => void;
+}) {
   const [progress, setProgress] = useState<ProgressResult | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -1245,7 +1316,15 @@ function RunningStep({ jobId }: { jobId: number }) {
           const data = await api.get<ProgressResult>(`/import/progress/${jobId}`);
           if (cancelled) return;
           setProgress(data);
-          if (data.status && !["running", "pending"].includes(data.status)) return;
+          if (data.status && !ACTIVE_IMPORT_STATUSES.includes(data.status)) {
+            // A queued job finishes on the worker, not in the request that
+            // queued it, so the page loads the final counters itself.
+            if (onFinished) {
+              const summary = await api.get<JobSummary>(`/import/${jobId}`).catch(() => null);
+              if (summary && !cancelled) onFinished(summary);
+            }
+            return;
+          }
         } catch {
           /* transient — keep polling while the transaction commits */
         }
@@ -1258,9 +1337,10 @@ function RunningStep({ jobId }: { jobId: number }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [jobId]);
+  }, [jobId, onFinished]);
 
   const percent = progress?.percent ?? 0;
+  const stillWaiting = queued && (!progress || progress.status === "queued");
 
   return (
     <div className="vbase-card flex flex-col items-center gap-4 p-12 text-center">
@@ -1268,9 +1348,13 @@ function RunningStep({ jobId }: { jobId: number }) {
         <IconLoader2 className="h-7 w-7 animate-spin" />
       </div>
       <div>
-        <h2 className="text-lg font-semibold text-[var(--vbase-slate800)]">Importing rows</h2>
+        <h2 className="text-lg font-semibold text-[var(--vbase-slate800)]">
+          {stillWaiting ? "Queued for the background worker" : "Importing rows"}
+        </h2>
         <p className="mt-1 text-sm text-[var(--vbase-slate500)]">
-          Rows are applied one by one and saved in batches. Bad rows are flagged in the error report instead of stopping the run.
+          {queued
+            ? "The worker picks this import up in the background and saves each batch, so leaving this page does not stop it. Progress is saved — open History to come back to it."
+            : "Rows are applied one by one and saved in batches. Bad rows are flagged in the error report instead of stopping the run."}
         </p>
       </div>
 
@@ -1290,7 +1374,11 @@ function RunningStep({ jobId }: { jobId: number }) {
         </div>
         <div className="mt-2 flex items-center justify-between text-xs text-[var(--vbase-slate500)]">
           <span>
-            {progress ? `${progress.rows_processed} of ${progress.rows_total} rows` : "waiting for the first row…"}
+            {progress
+              ? stillWaiting
+                ? "waiting for the worker…"
+                : `${progress.rows_processed} of ${progress.rows_total} rows`
+              : "waiting for the first row…"}
           </span>
           <span>{elapsed}s elapsed</span>
         </div>

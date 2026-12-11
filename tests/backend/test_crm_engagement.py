@@ -41,8 +41,9 @@ def _create_contact(email: str, first: str = "Call", last: str = "Target") -> in
     )
     contact_id = int(row[0]["id"])
     run_sql(
-        "INSERT INTO contact_emails (contact_id, email, is_primary, status) VALUES (:cid, :email, true, 'valid')",
-        {"cid": contact_id, "email": email},
+        "INSERT INTO contact_emails (contact_id, email, is_primary, status, organization_id) "
+        "VALUES (:cid, :email, true, 'valid', :org)",
+        {"cid": contact_id, "email": email, "org": _current_org()},
     )
     return contact_id
 
@@ -174,15 +175,19 @@ def test_note_requires_exactly_one_parent(auth_client):
 
 def _make_list_with_contacts(emails: list[str]) -> int:
     list_name = unique("campaign-list")
-    run_sql("INSERT INTO lists (name) VALUES (:name)", {"name": list_name})
+    org = _current_org()
+    run_sql(
+        "INSERT INTO lists (name, organization_id) VALUES (:name, :org)",
+        {"name": list_name, "org": org},
+    )
     list_id = int(
         run_sql("SELECT id FROM lists WHERE name = :name", {"name": list_name})[0]["id"]
     )
     for i, addr in enumerate(emails):
         contact_id = _create_contact(email=addr, first=f"C{i}", last="Lister")
         run_sql(
-            "INSERT INTO list_contacts (list_id, contact_id) VALUES (:lid, :cid)",
-            {"lid": list_id, "cid": contact_id},
+            "INSERT INTO list_contacts (list_id, contact_id, organization_id) VALUES (:lid, :cid, :org)",
+            {"lid": list_id, "cid": contact_id, "org": org},
         )
     return list_id
 
@@ -204,7 +209,11 @@ def test_campaign_create_suppresses_and_requires_list(auth_client):
 
 def test_campaign_suppression_flags_unsubscribed(auth_client):
     list_name = unique("suppress-list")
-    run_sql("INSERT INTO lists (name) VALUES (:name)", {"name": list_name})
+    org = _current_org()
+    run_sql(
+        "INSERT INTO lists (name, organization_id) VALUES (:name, :org)",
+        {"name": list_name, "org": org},
+    )
     list_id = int(run_sql("SELECT id FROM lists WHERE name = :name", {"name": list_name})[0]["id"])
 
     # Contacts created with raw SQL so exactly ONE email row exists each.
@@ -227,15 +236,23 @@ def test_campaign_suppression_flags_unsubscribed(auth_client):
     )
     # Ok: primary email valid -> stays pending. Gone: unsubscribed -> suppressed.
     run_sql(
-        "INSERT INTO contact_emails (contact_id, email, is_primary, status) VALUES (:cid, :email, true, 'valid')",
-        {"cid": ok_id, "email": ok_email},
+        "INSERT INTO contact_emails (contact_id, email, is_primary, status, organization_id) "
+        "VALUES (:cid, :email, true, 'valid', :org)",
+        {"cid": ok_id, "email": ok_email, "org": org},
     )
     run_sql(
-        "INSERT INTO contact_emails (contact_id, email, is_primary, status) VALUES (:cid, :email, true, 'unsubscribed')",
-        {"cid": gone_id, "email": gone_email},
+        "INSERT INTO contact_emails (contact_id, email, is_primary, status, organization_id) "
+        "VALUES (:cid, :email, true, 'unsubscribed', :org)",
+        {"cid": gone_id, "email": gone_email, "org": org},
     )
-    run_sql("INSERT INTO list_contacts (list_id, contact_id) VALUES (:lid, :cid)", {"lid": list_id, "cid": ok_id})
-    run_sql("INSERT INTO list_contacts (list_id, contact_id) VALUES (:lid, :cid)", {"lid": list_id, "cid": gone_id})
+    run_sql(
+        "INSERT INTO list_contacts (list_id, contact_id, organization_id) VALUES (:lid, :cid, :org)",
+        {"lid": list_id, "cid": ok_id, "org": org},
+    )
+    run_sql(
+        "INSERT INTO list_contacts (list_id, contact_id, organization_id) VALUES (:lid, :cid, :org)",
+        {"lid": list_id, "cid": gone_id, "org": org},
+    )
 
     resp = auth_client.post(
         "/api/v1/campaigns",

@@ -161,6 +161,20 @@ class Settings(BaseSettings):
     #: Hard ceiling on rules evaluated per scheduled pass, per process.
     automation_batch_size: int = 50
 
+    #: --- Import queue ----------------------------------------------------
+    #: A spreadsheet at or above this many rows is queued instead of run inside
+    #: the browser's request, so the request does not hit a proxy timeout. The
+    #: SPA reads the value from /import/options; the API does not switch modes
+    #: on its own, because a caller may still ask for the synchronous run.
+    import_queue_threshold_rows: int = 2000
+    #: Run queued imports inside the API process. On by default so a queued job
+    #: is never stranded on a host without a separate worker service. Two
+    #: runners are safe: jobs are claimed with FOR UPDATE SKIP LOCKED.
+    import_poll_enabled: bool = True
+    import_poll_seconds: int = 15
+    #: Jobs one poll pass may run before it yields to web traffic.
+    import_batch_size: int = 5
+
     # ------------------------------------------------------------------
     # Auth / sessions
     # ------------------------------------------------------------------
@@ -194,13 +208,19 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> list[str]:
-        origins = {
-            self.frontend_url.rstrip("/"),
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:5174",
-            "http://127.0.0.1:5174",
-        }
+        origins = {self.frontend_url.rstrip("/")}
+        if not self.is_production:
+            # Localhost is a development convenience only. Allowing it in
+            # production would let any page served from a developer's machine
+            # (or malware on it) send credentialed requests to the live API.
+            origins.update(
+                {
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                    "http://localhost:5174",
+                    "http://127.0.0.1:5174",
+                }
+            )
         for extra in self.extra_allowed_origins.split(","):
             extra = extra.strip().rstrip("/")
             if extra:

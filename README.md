@@ -147,7 +147,7 @@ backend/
   .env.example            configuration template
 tests/backend/            pytest suite, runs against a real PostgreSQL database
 scripts/windows/          PowerShell launchers + .bat wrappers
-docs/                     DEPLOYMENT.md, BACKUP.md, EMAIL.md, CLOUDFLARE.md, architecture/
+docs/                     DEPLOYMENT.md, BACKUP.md, EMAIL.md, IMPORTS.md, CLOUDFLARE.md, architecture/
 render.yaml               Render blueprint for the free API service
 docker-compose.yml        local PostgreSQL + API stack
 ```
@@ -169,6 +169,12 @@ timestamps across: `users`, `sessions`, `companies`, `contacts`,
 Search is served by `pg_trgm` GIN indexes on `lower(name)`/`lower(domain)` and by
 `tsvector` generated columns with GIN indexes on companies and contacts. The
 initial migration enables the extension itself.
+
+Large imports: a spreadsheet at or above `IMPORT_QUEUE_THRESHOLD_ROWS` (2000 by
+default) is queued from the import page and run by the background runner, and the
+API also runs queued jobs itself (`IMPORT_POLL_ENABLED`, on by default).
+[docs/IMPORTS.md](docs/IMPORTS.md) explains the split, the worker command and the
+settings.
 
 Migrations:
 
@@ -244,6 +250,8 @@ Running the deployed service (deploys, secret rotation, restore drills,
 incident card): **[docs/GO_LIVE_RUNBOOK.md](docs/GO_LIVE_RUNBOOK.md)**.
 Backups, restores and disaster recovery: **[docs/BACKUP.md](docs/BACKUP.md)**.
 Sending email from a contact record: **[docs/EMAIL.md](docs/EMAIL.md)**.
+Security controls, the audit result and the operator checklist:
+**[docs/SECURITY.md](docs/SECURITY.md)**.
 
 ---
 

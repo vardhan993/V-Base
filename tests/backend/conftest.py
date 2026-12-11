@@ -49,6 +49,9 @@ os.environ.setdefault("RATE_LIMIT_WRITE_PER_MINUTE", "2000")
 # The sequence poller is a background loop that sends mail on a timer. Tests
 # drive dispatch through the API instead, so no loop should be running.
 os.environ.setdefault("SEQUENCES_POLL_ENABLED", "false")
+# The queued-import runner is a background loop too. Tests drive it explicitly
+# through nexus.core.import_queue.process_one, so no loop may be running.
+os.environ.setdefault("IMPORT_POLL_ENABLED", "false")
 
 # Make the importable database package useful to tests and API code via `from
 # nexus.database import SavedView`, even though some routers lazily import the

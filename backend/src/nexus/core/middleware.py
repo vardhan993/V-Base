@@ -12,8 +12,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from nexus.core.config import settings
-from nexus.core.security import constant_time_equals
 from nexus.core.context import build_request_info, reset_request_info, set_request_info
+from nexus.core.security import constant_time_equals
 
 logger = logging.getLogger("nexus.request")
 
@@ -231,6 +231,24 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # This service only ever returns JSON or a download. A policy that
+        # forbids everything means injected markup cannot load a script, an
+        # iframe, or a stylesheet even if it reaches a response.
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        # Browser features the API never uses. Denying them limits the damage a
+        # compromised page can do through this origin.
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        )
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
         if settings.is_production:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        # Do not advertise the server or framework.
+        if "server" in response.headers:
+            del response.headers["server"]
         return response

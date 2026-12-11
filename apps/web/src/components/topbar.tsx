@@ -71,7 +71,7 @@ export function Topbar() {
   const { setMobileOpen, mobileOpen } = useSidebarStore();
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-[var(--vbase-border)] bg-[var(--vbase-bg)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--vbase-bg)]/70 px-3 sm:px-4">
+    <header className="sticky top-0 z-20 flex h-14 w-full min-w-0 items-center gap-2 border-b border-[var(--vbase-border)] bg-[var(--vbase-bg)]/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-[var(--vbase-bg)]/70 sm:gap-3 sm:px-4">
       {/* Off-canvas navigation on phone widths. */}
       <button
         type="button"
@@ -84,7 +84,9 @@ export function Topbar() {
           {mobileOpen ? <path d="M18 6L6 18M6 6l12 12" /> : <><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>}
         </svg>
       </button>
-      <form onSubmit={submitSearch} className="flex flex-1 items-center gap-2 sm:gap-3">
+      {/* The search box needs room to be usable, so phones keep the record
+          list's own search and the header stays uncluttered. */}
+      <form onSubmit={submitSearch} className="hidden min-w-0 flex-1 items-center gap-2 sm:flex sm:gap-3">
         <div className="relative flex w-full max-w-md items-center rounded-lg border border-[var(--vbase-border)] bg-[var(--vbase-muted-bg)] py-1.5 pl-3 pr-9 transition-colors focus-within:border-[var(--vbase-indigo)] focus-within:bg-[var(--vbase-bg)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--vbase-indigo)_18%,transparent)]">
           <IconSearch className="ml-2 h-4 w-4 text-[var(--vbase-slate500)]" />
           <input
@@ -101,7 +103,7 @@ export function Topbar() {
         </div>
       </form>
 
-      <div className="flex items-center gap-1.5">
+      <div className="ml-auto flex min-w-0 items-center gap-1.5">
         <button
           type="button"
           onClick={() => navigate("/import")}
@@ -119,7 +121,7 @@ export function Topbar() {
 
         <div className="ml-auto flex items-center gap-2">
           <button
-            className="flex h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--vbase-slate600)] transition-colors hover:bg-[var(--vbase-muted-bg)] hover:text-[var(--vbase-slate800)]"
+            className="hidden h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--vbase-slate600)] transition-colors hover:bg-[var(--vbase-muted-bg)] hover:text-[var(--vbase-slate800)] sm:flex"
             title="Command palette (Ctrl+K)"
             onClick={() => setPaletteOpen(true)}
           >
@@ -134,7 +136,7 @@ export function Topbar() {
             >
               {initials}
             </span>
-            <span className="max-w-[160px] truncate font-medium text-sm text-[var(--vbase-slate800)]">
+            <span className="hidden max-w-[160px] truncate text-sm font-medium text-[var(--vbase-slate800)] lg:inline">
               {user?.full_name || user?.email || "User"}
             </span>
             <button

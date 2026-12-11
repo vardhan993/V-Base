@@ -98,6 +98,9 @@
     font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Keep content clear of a phone's notch and rounded corners. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 
   ::selection {
@@ -681,6 +684,22 @@
     color: var(--vbase-slate200);
     border-bottom: 1px solid var(--vbase-border-dark);
     background-color: var(--vbase-bg);
+  }
+
+  /* Phones: let cells wrap and size themselves instead of forcing a fixed
+   * grid wider than the screen, which made every table overflow and squash. */
+  @media (max-width: 767px) {
+    .vbase-table {
+      table-layout: auto;
+      font-size: 0.8125rem;
+    }
+
+    .vbase-table th,
+    .vbase-table td {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      padding: 0.5rem;
+    }
   }
 
   .vbase-table tr:hover td {

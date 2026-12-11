@@ -59,4 +59,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # Migrations run at start-up so a fresh database is always migrated to head
 # before the API serves traffic. The wrapper fails loudly if the database is
 # unreachable, which stops a broken deploy from receiving requests.
-CMD ["sh", "-c", "python -m nexus.commands.migrate upgrade && exec uvicorn nexus.app:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "python -m nexus.commands.migrate upgrade && exec uvicorn nexus.app:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --no-server-header"]

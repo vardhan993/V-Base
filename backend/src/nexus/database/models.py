@@ -83,6 +83,18 @@ def _updated_at_column():
     )
 
 
+def organization_column():
+    """The owning tenant, for every table that holds one company's data.
+
+    Nullable on purpose: a row that somehow missed a backfill stays invisible to
+    every tenant (the filter compares against an organization id) instead of
+    being exposed to all of them. See ``nexus.core.tenancy``.
+    """
+    return mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+
+
 # ---------------------------------------------------------------------------
 # Full-text search
 # ---------------------------------------------------------------------------
@@ -465,6 +477,7 @@ class Contact(SearchableMixin, Base):
 class ContactEmail(Base):
     __tablename__ = "contact_emails"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="Cascade"), nullable=False, index=True)
     email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
@@ -483,6 +496,7 @@ class ContactEmail(Base):
 class ContactPhone(Base):
     __tablename__ = "contact_phones"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="Cascade"), nullable=False, index=True)
     phone: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
@@ -499,6 +513,7 @@ class ContactPhone(Base):
 class EmploymentHistory(Base):
     __tablename__ = "employment_history"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="Cascade"), nullable=False, index=True)
     company_name: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
@@ -527,6 +542,7 @@ class FollowUpTask(Base):
 
     __tablename__ = "follow_up_tasks"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -722,6 +738,7 @@ class Lead(SearchableMixin, Base):
 class LeadTag(Base):
     __tablename__ = "lead_tags"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id", ondelete="Cascade"), nullable=False, index=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="Cascade"), nullable=False, index=True)
@@ -734,6 +751,7 @@ class LeadTag(Base):
 class Tag(Base):
     __tablename__ = "tags"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -759,6 +777,7 @@ class Tag(Base):
 class ContactTag(Base):
     __tablename__ = "contact_tags"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="Cascade"), nullable=False, index=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="Cascade"), nullable=False, index=True)
@@ -771,6 +790,7 @@ class ContactTag(Base):
 class CompanyTag(Base):
     __tablename__ = "company_tags"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="Cascade"), nullable=False, index=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="Cascade"), nullable=False, index=True)
@@ -783,6 +803,7 @@ class CompanyTag(Base):
 class ContactList(Base):
     __tablename__ = "lists"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -797,6 +818,7 @@ class ContactList(Base):
 class ListContact(Base):
     __tablename__ = "list_contacts"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     list_id: Mapped[int] = mapped_column(ForeignKey("lists.id", ondelete="Cascade"), nullable=False, index=True)
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="Cascade"), nullable=False, index=True)
@@ -809,6 +831,7 @@ class ListContact(Base):
 class ListCompany(Base):
     __tablename__ = "list_companies"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     list_id: Mapped[int] = mapped_column(ForeignKey("lists.id", ondelete="Cascade"), nullable=False, index=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="Cascade"), nullable=False, index=True)
@@ -821,6 +844,7 @@ class ListCompany(Base):
 class SavedSearch(Base):
     __tablename__ = "saved_searches"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     query: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -836,6 +860,7 @@ class SavedSearch(Base):
 class SavedView(Base):
     __tablename__ = "saved_views"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     entity: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -857,6 +882,7 @@ class SavedView(Base):
 class ImportJob(Base):
     __tablename__ = "import_jobs"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     filename: Mapped[str] = mapped_column(String(300), nullable=False)
     file_mime: Mapped[str | None] = mapped_column(String(150), nullable=True)
@@ -912,6 +938,7 @@ class ImportJob(Base):
 class ImportRow(Base):
     __tablename__ = "import_rows"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     import_job_id: Mapped[int] = mapped_column(
         ForeignKey("import_jobs.id", ondelete="Cascade"), nullable=False, index=True
@@ -947,6 +974,7 @@ class ImportErrorRow(Base):
 
     __tablename__ = "import_errors"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     import_job_id: Mapped[int] = mapped_column(
         ForeignKey("import_jobs.id", ondelete="Cascade"), nullable=False, index=True
@@ -967,6 +995,7 @@ class ImportErrorRow(Base):
 class DuplicateCandidate(Base):
     __tablename__ = "duplicate_candidates"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
     record_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -992,6 +1021,7 @@ class DuplicateCandidate(Base):
 class VerificationEvent(Base):
     __tablename__ = "verification_events"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -1053,6 +1083,7 @@ class EmailMessage(Base):
 
     __tablename__ = "email_messages"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     #: The provider's own id for the message; the webhook correlation key.
@@ -1106,6 +1137,7 @@ class EmailSequence(Base):
 
     __tablename__ = "email_sequences"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1138,6 +1170,7 @@ class EmailSequenceStep(Base):
 
     __tablename__ = "email_sequence_steps"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     sequence_id: Mapped[int] = mapped_column(
         ForeignKey("email_sequences.id", ondelete="Cascade"), nullable=False, index=True
@@ -1169,6 +1202,7 @@ class EmailSequenceEnrollment(Base):
 
     __tablename__ = "email_sequence_enrollments"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     sequence_id: Mapped[int] = mapped_column(
         ForeignKey("email_sequences.id", ondelete="Cascade"), nullable=False, index=True
@@ -1206,6 +1240,7 @@ class EmailSequenceEnrollment(Base):
 class ActivityLog(Base):
     __tablename__ = "activity_logs"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     action: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -1228,6 +1263,7 @@ class ActivityLog(Base):
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     action: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -1247,6 +1283,7 @@ class AuditLog(Base):
 class CustomField(Base):
     __tablename__ = "custom_fields"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -1268,6 +1305,7 @@ class CustomField(Base):
 class CustomFieldValue(Base):
     __tablename__ = "custom_field_values"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -1293,6 +1331,7 @@ class Call(Base):
 
     __tablename__ = "calls"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -1326,6 +1365,7 @@ class Note(Base):
 
     __tablename__ = "notes"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -1360,6 +1400,7 @@ class Campaign(Base):
 
     __tablename__ = "campaigns"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     subject: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -1387,6 +1428,7 @@ class CampaignRecipient(Base):
 
     __tablename__ = "campaign_recipients"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id", ondelete="Cascade"), nullable=False, index=True)
     contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id", ondelete="SetNull"), nullable=True, index=True)

@@ -45,6 +45,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nexus.common.orm.orm.modelbase import Base
+from nexus.database.models import organization_column
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -132,6 +133,7 @@ class Pipeline(Base):
 
     __tablename__ = "crm_pipelines"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -161,6 +163,7 @@ class PipelineStage(Base):
 
     __tablename__ = "crm_pipeline_stages"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     pipeline_id: Mapped[int] = mapped_column(
         ForeignKey("crm_pipelines.id", ondelete="Cascade"), nullable=False, index=True
@@ -201,6 +204,7 @@ class Opportunity(Base):
 
     __tablename__ = "opportunities"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
     account_id: Mapped[int | None] = mapped_column(
@@ -282,6 +286,7 @@ class OpportunityContact(Base):
 
     __tablename__ = "opportunity_contacts"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     opportunity_id: Mapped[int] = mapped_column(
         ForeignKey("opportunities.id", ondelete="Cascade"), nullable=False, index=True
@@ -316,6 +321,7 @@ class Activity(Base):
 
     __tablename__ = "activities"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     type: Mapped[str] = mapped_column(
         String(20), nullable=False, default="task", server_default=text("'task'"), index=True
@@ -408,6 +414,7 @@ class Product(Base):
 
     __tablename__ = "crm_products"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     sku: Mapped[str | None] = mapped_column(String(80), nullable=True, unique=True)
@@ -451,6 +458,7 @@ class Quote(Base):
 
     __tablename__ = "crm_quotes"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     quote_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
     opportunity_id: Mapped[int | None] = mapped_column(
@@ -501,6 +509,7 @@ class Quote(Base):
 class QuoteLineItem(Base):
     __tablename__ = "crm_quote_line_items"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     quote_id: Mapped[int] = mapped_column(
         ForeignKey("crm_quotes.id", ondelete="Cascade"), nullable=False, index=True
@@ -553,6 +562,7 @@ class AutomationRule(Base):
 
     __tablename__ = "crm_automation_rules"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -589,6 +599,7 @@ class AutomationRun(Base):
 
     __tablename__ = "crm_automation_runs"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     rule_id: Mapped[int] = mapped_column(
         ForeignKey("crm_automation_rules.id", ondelete="Cascade"), nullable=False, index=True
@@ -630,6 +641,7 @@ class Segment(Base):
 
     __tablename__ = "crm_segments"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -658,6 +670,7 @@ class CrmNotification(Base):
 
     __tablename__ = "crm_notifications"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="Cascade"), nullable=False, index=True
@@ -681,6 +694,7 @@ class EmailTemplate(Base):
 
     __tablename__ = "crm_email_templates"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     subject: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -709,6 +723,7 @@ class OwnerAssignment(Base):
 
     __tablename__ = "crm_owner_assignments"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     entity_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -739,6 +754,7 @@ class RecordView(Base):
 
     __tablename__ = "crm_record_views"
 
+    organization_id: Mapped[int | None] = organization_column()
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="Cascade"), nullable=False, index=True

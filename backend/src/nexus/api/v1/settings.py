@@ -4,7 +4,8 @@ import json
 import logging
 import subprocess
 import uuid
-from datetime import UTC, date as dt_date, datetime
+from datetime import UTC, datetime
+from datetime import date as dt_date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -87,26 +88,54 @@ def _safe_host() -> str | None:
 
 @router.get("/settings/app")
 async def app_info(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
+    """Deployment facts. Server paths and the database host are operator-only."""
+    is_operator = bool(current_user.is_superuser)
+    database = await _database_summary(session)
+    if not is_operator:
+        database["host"] = None
     return {
         "app_name": settings.app_name,
         "tagline": settings.tagline,
         "version": settings.app_version,
         "environment": settings.environment,
-        "database": await _database_summary(session),
+        "database": database,
         "database_engine": "postgresql",
-        "uploads_path": str(settings.uploads_path),
-        "backups_path": str(settings.backups_path),
-        "pg_dump_available": _pg_dump_available(),
-        "pg_dump_binary": _pg_dump_binary(),
+        "uploads_path": str(settings.uploads_path) if is_operator else "",
+        "backups_path": str(settings.backups_path) if is_operator else "",
+        "pg_dump_available": _pg_dump_available() if is_operator else False,
+        "pg_dump_binary": _pg_dump_binary() if is_operator else None,
         "last_backup": await _last_backup_date(session),
     }
 
 
+#: Setting keys whose value is a credential. They are never returned in full,
+#: not even to an administrator: the UI only needs to know that one is stored.
+_SECRET_KEY_PARTS = ("api_key", "secret", "token", "password", "refresh")
+
+
+def _redact(key: str, value: Any) -> Any:
+    if not any(part in key.lower() for part in _SECRET_KEY_PARTS):
+        return value
+    if value is None or value == "":
+        return value
+    text = value if isinstance(value, str) else json.dumps(value)
+    return f"••••{text[-4:]}" if len(text) > 4 else "••••"
+
+
 @router.get("/settings/keys")
-async def list_settings_keys(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
+async def list_settings_keys(
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(require_superuser),
+):
+    """Workspace settings. Administrator only, with credentials redacted."""
     rows = list((await session.execute(select(SettingsRow).order_by(SettingsRow.key))).scalars().all())
     return [
-        {"key": r.key, "value": r.value, "updated_at": r.updated_at.isoformat() if r.updated_at else None} for r in rows
+        {
+            "key": r.key,
+            "value": _redact(r.key, r.value),
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+        }
+        for r in rows
     ]
 
 
@@ -114,7 +143,7 @@ async def list_settings_keys(session: AsyncSession = Depends(get_session), curre
 async def set_setting(
     body: dict[str, Any],
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_superuser),
 ):
     key = (body.get("key") or "").strip()
     if not key:
@@ -167,7 +196,7 @@ async def update_preferences(
 async def create_backup(
     request: Request,
     session: AsyncSession = Depends(get_session),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_superuser),
 ):
     backup_dir = settings.backups_path
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -224,7 +253,7 @@ async def create_backup(
 
 
 @router.get("/settings/backups")
-async def list_backups(current_user=Depends(get_current_user)):
+async def list_backups(current_user=Depends(require_superuser)):
     backup_dir = settings.backups_path
     backup_dir.mkdir(parents=True, exist_ok=True)
     items = []
@@ -257,7 +286,7 @@ async def list_backups(current_user=Depends(get_current_user)):
 
 
 @router.post("/settings/backup/verify")
-async def verify_backup(body: dict[str, str], current_user=Depends(get_current_user)):
+async def verify_backup(body: dict[str, str], current_user=Depends(require_superuser)):
     src = _resolve_backup(body.get("backup_file") or "")
     kind = "pg_dump" if src.suffix == ".sql" else "json"
     return {"file": str(src), "kind": kind, "validation": _validate_backup(src, kind)}
@@ -324,8 +353,12 @@ async def restore_backup(
 
 
 @router.get("/settings/export-db")
-async def export_database(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    """Describe the export, plus a portable JSON dump inline."""
+async def export_database(session: AsyncSession = Depends(get_session), current_user=Depends(require_superuser)):
+    """Describe the export, plus a portable JSON dump inline.
+
+    This reads every table, so it crosses tenant boundaries by design and is
+    restricted to the operator account.
+    """
     return {
         "database": await _database_summary(session),
         "tables": list(SNAPSHOT_TABLES),
@@ -335,8 +368,12 @@ async def export_database(session: AsyncSession = Depends(get_session), current_
 
 
 @router.get("/settings/download-db")
-async def download_database(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    """Stream a JSON snapshot of the whole database as a download."""
+async def download_database(session: AsyncSession = Depends(get_session), current_user=Depends(require_superuser)):
+    """Stream a JSON snapshot of the whole database as a download.
+
+    Whole-database, so it is operator-only: a tenant administrator exporting
+    their own workspace does not need another tenant's rows.
+    """
     require_permission(current_user, "export_records")
     payload = await _export_snapshot(session)
     dest = settings.backups_path / f"vbase_export_{_stamp()}.json"

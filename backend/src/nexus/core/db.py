@@ -100,6 +100,16 @@ def build_connect_args(database_url: str) -> tuple[str, dict[str, Any]]:
     elif sslmode in {"disable", "allow"}:
         connect_args["ssl"] = False
 
+    if not sslmode and settings.is_production and (url.host or "") not in {"127.0.0.1", "localhost", "::1"}:
+        # Never carry the production database password over a plain socket. A
+        # managed provider all supports TLS, so encrypt even when the DSN was
+        # copied without ``?sslmode=require``.
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        connect_args["ssl"] = context
+        logger.info("Encrypting the production database connection (no sslmode in DATABASE_URL)")
+
     server_settings: dict[str, str] = {}
     unsupported: list[str] = []
     for key in list(query):

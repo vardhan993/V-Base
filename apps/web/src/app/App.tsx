@@ -69,6 +69,17 @@ const LandingPage = lazy(() => import("@/pages/landing").then((m) => ({ default:
 const PrivacyPage = lazy(() => import("@/pages/landing-legal").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("@/pages/landing-legal").then((m) => ({ default: m.TermsPage })));
 
+/**
+ * Operator-only screen. Hiding the page is convenience, not the control: every
+ * admin endpoint checks the role on the server, so typing the URL changes
+ * nothing for a non-administrator.
+ */
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  if (!user?.is_superuser) return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+}
+
 function AuthLoader({ children }: { children:React.ReactNode }) {
   const { user, loading, setUser, setToken, setLoading } = useAuthStore();
   const [checked, setChecked] = useState(false);
@@ -130,15 +141,15 @@ function AppShell() {
     ) || location.pathname === "/";
 
   return (
-    <div className="flex h-screen bg-[var(--vbase-bg)]">
+    <div className="flex h-[100dvh] bg-[var(--vbase-bg)]">
       {!isPublicRoute && <Sidebar />}
       <div
-        className={`flex flex-1 flex-col transition-all duration-200 md:ml-[224px] ${
+        className={`flex min-w-0 flex-1 flex-col transition-all duration-200 md:ml-[224px] ${
           collapsed ? "md:ml-[68px]" : ""
         }`}
       >
         {!isPublicRoute && <Topbar />}
-        <main className="flex-1 p-6 overflow-auto">
+        <main className="min-w-0 flex-1 overflow-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6">
           <Routes>
             {/* Public: marketing landing + legal pages. */}
             <Route path="/" element={<PublicPage fallback={<LoadingScreen />}><LandingPage /></PublicPage>} />
@@ -176,7 +187,14 @@ function AppShell() {
               <Route path="/saved-searches" element={<SavedSearchesPage />} />
               <Route path="/saved-views" element={<SavedViewsPage />} />
               <Route path="/custom-fields" element={<CustomFieldsPage />} />
-              <Route path="/backup" element={<BackupPage />} />
+              <Route
+                path="/backup"
+                element={
+                  <AdminOnly>
+                    <BackupPage />
+                  </AdminOnly>
+                }
+              />
               <Route path="/import" element={<ImportPage />} />
               <Route path="/duplicates" element={<DuplicatesPage />} />
               <Route path="/data-quality" element={<DataQualityPage />} />
@@ -196,7 +214,14 @@ function AppShell() {
               <Route path="/crm/reports" element={<CrmReportsPage />} />
               <Route path="/crm/segments" element={<SegmentsPage />} />
               <Route path="/crm/team" element={<TeamPage />} />
-              <Route path="/crm/scoring" element={<LeadScoringPage />} />
+              <Route
+                path="/crm/scoring"
+                element={
+                  <AdminOnly>
+                    <LeadScoringPage />
+                  </AdminOnly>
+                }
+              />
               <Route path="/activities" element={<ActivitiesPage />} />
             </Route>
             <Route

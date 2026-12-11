@@ -128,7 +128,7 @@ Sources: [Deploy for Free](https://render.com/docs/free), [Web Services](https:/
 
    ```
    python -m nexus.commands.migrate upgrade && \
-   uvicorn nexus.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+   uvicorn nexus.app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --no-server-header
    ```
 
 5. Verify:

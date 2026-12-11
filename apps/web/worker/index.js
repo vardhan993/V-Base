@@ -16,8 +16,44 @@
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 
+// The SPA is a static bundle: scripts come from this origin, styles are inline
+// (Tailwind classes compiled into a stylesheet plus style attributes), fonts
+// come from Google Fonts, and every API call is same-origin. Anything else -
+// injected markup, a remote script, an exfiltration endpoint - is refused by
+// the browser.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const SECURITY_HEADERS = {
+  "content-security-policy": CONTENT_SECURITY_POLICY,
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "cross-origin-opener-policy": "same-origin",
+};
+
+/** Copy a response with the security headers applied to every exit path. */
+function harden(response) {
+  const out = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) out.headers.set(name, value);
+  out.headers.delete("server");
+  return out;
+}
+
 function json(status, detail) {
-  return new Response(JSON.stringify({ detail }), { status, headers: JSON_HEADERS });
+  return harden(new Response(JSON.stringify({ detail }), { status, headers: JSON_HEADERS }));
 }
 
 export default {
@@ -56,6 +92,6 @@ export default {
       }
     }
 
-    return env.ASSETS.fetch(request);
+    return harden(await env.ASSETS.fetch(request));
   },
 };

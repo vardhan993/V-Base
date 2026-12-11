@@ -132,6 +132,9 @@ async def import_options():
         "custom_target_format": "custom:<contact|company>:<Field Name>",
         "max_upload_bytes": settings.max_upload_bytes,
         "allowed_extensions": list(settings.allowed_upload_extensions),
+        # The SPA queues at or above this row count instead of holding the
+        # request open; the worker then runs the same row loop.
+        "queue_threshold_rows": settings.import_queue_threshold_rows,
     }
 
 

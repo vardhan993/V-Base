@@ -12,8 +12,10 @@ from fastapi.responses import ORJSONResponse
 
 from nexus.api import docs as api_docs
 from nexus.api.v1.routers import api_router
+from nexus.core.automation import scheduled_dispatch
 from nexus.core.config import settings
 from nexus.core.db import database_health, dispose_engine, get_session_factory, init_db
+from nexus.core.import_queue import drain as drain_import_queue
 from nexus.core.logging_config import configure_logging
 from nexus.core.middleware import (
     CsrfOriginMiddleware,
@@ -22,7 +24,6 @@ from nexus.core.middleware import (
     SecurityHeadersMiddleware,
 )
 from nexus.core.sequences import dispatch_due
-from nexus.core.automation import scheduled_dispatch
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +40,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     automation_task: asyncio.Task | None = None
     if settings.automation_poll_enabled:
         automation_task = asyncio.create_task(_automation_poll_loop())
+    import_task: asyncio.Task | None = None
+    if settings.import_poll_enabled:
+        import_task = asyncio.create_task(_import_queue_loop())
     try:
         yield
     finally:
+        if import_task is not None:
+            import_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await import_task
         if automation_task is not None:
             automation_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -97,6 +105,31 @@ async def _automation_poll_loop() -> None:
             raise
         except Exception:
             logger.exception("Automation dispatch failed")
+
+
+async def _import_queue_loop() -> None:
+    """Run queued spreadsheet imports inside the API process.
+
+    Without this loop a queued job waits for a separate worker process that the
+    hosted deployment does not have, so nothing ever runs. The claim uses
+    ``FOR UPDATE SKIP LOCKED``: running the CLI worker at the same time is safe,
+    and neither runner takes the same job twice. Progress is stored in the
+    database, so a restart resumes on the next tick.
+
+    On a host that suspends an idle instance, a queued job starts on the tick
+    after the next request wakes the instance.
+    """
+    while True:
+        await asyncio.sleep(settings.import_poll_seconds)
+        try:
+            processed = await drain_import_queue(limit=settings.import_batch_size)
+            if processed:
+                logger.info("Import queue ran %s job(s)", processed)
+        except asyncio.CancelledError:  # pragma: no cover - shutdown path
+            raise
+        except Exception:
+            # One bad pass must not stop future passes.
+            logger.exception("Import queue pass failed")
 
 
 def _make_app() -> FastAPI:

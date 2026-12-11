@@ -470,8 +470,20 @@ def test_backup_rejects_path_traversal(client):
     assert response.status_code == 400
 
 
-def test_export_db_reports_tables_and_command(auth_client):
-    export = auth_client.get("/api/v1/settings/export-db")
+def test_export_db_reports_tables_and_command(client):
+    """A whole-database export is operator-only; a member is refused first."""
+    token = unique("user")
+    email = f"{token}@example.com"
+    client.post(
+        "/api/v1/auth/signup",
+        json={"email": email, "username": token, "password": "Str0ngPassw0rd!"},
+    )
+
+    refused = client.get("/api/v1/settings/export-db")
+    assert refused.status_code == 403
+
+    promote_to_superuser(email)
+    export = client.get("/api/v1/settings/export-db")
     assert export.status_code == 200
     body = export.json()
     assert "companies" in body["tables"]
