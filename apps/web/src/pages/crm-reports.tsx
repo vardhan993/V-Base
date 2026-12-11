@@ -84,9 +84,15 @@ export function CrmReportsPage() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Lead sources">
-              <table className="w-full text-sm">
+              <table className="w-full border-collapse text-sm vbase-table-fluid">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
-                  <tr>{["Source", "Leads", "Converted", "Rate", "Avg score"].map((h) => <th key={h} className="py-1 font-medium">{h}</th>)}</tr>
+                  <tr>
+                    <th className="py-1 font-medium">Source</th>
+                    <th className="py-1 font-medium text-right">Leads</th>
+                    <th className="py-1 font-medium text-right">Converted</th>
+                    <th className="py-1 font-medium text-right">Rate</th>
+                    <th className="hidden py-1 font-medium text-right md:table-cell">Avg score</th>
+                  </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--vbase-border)]">
                   {data.lead_sources.map((row) => (
@@ -95,7 +101,7 @@ export function CrmReportsPage() {
                       <td className="py-1.5 text-right tabular-nums">{row.leads}</td>
                       <td className="py-1.5 text-right tabular-nums">{row.converted}</td>
                       <td className="py-1.5 text-right tabular-nums">{row.conversion_rate == null ? "—" : `${row.conversion_rate}%`}</td>
-                      <td className="py-1.5 text-right tabular-nums">{row.avg_score}</td>
+                      <td className="hidden py-1.5 text-right tabular-nums md:table-cell">{row.avg_score}</td>
                     </tr>
                   ))}
                   {!data.lead_sources.length && <tr><td colSpan={5} className="py-4 text-center text-xs text-[var(--vbase-slate400)]">No leads in range.</td></tr>}
@@ -146,7 +152,7 @@ export function CrmReportsPage() {
             </Panel>
 
             <Panel title="Activity by owner">
-              <table className="w-full text-sm">
+              <table className="w-full border-collapse text-sm vbase-table-fluid">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
                   <tr><th className="py-1">Owner</th><th className="py-1 text-right">Activities</th></tr>
                 </thead>
@@ -163,7 +169,7 @@ export function CrmReportsPage() {
             </Panel>
 
             <Panel title="Account engagement (90 days)">
-              <table className="w-full text-sm">
+              <table className="w-full border-collapse text-sm vbase-table-fluid">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
                   <tr><th className="py-1">Account</th><th className="py-1 text-right">Activities</th><th className="py-1 text-right">Last</th></tr>
                 </thead>
@@ -178,13 +184,25 @@ export function CrmReportsPage() {
 
             <Panel title="Imports">
               {data.imports.length ? (
-                <table className="w-full text-sm">
+                <table className="w-full border-collapse text-sm vbase-table-fluid">
                   <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
-                    <tr>{["Status", "Jobs", "Added", "Updated", "Invalid"].map((h) => <th key={h} className="py-1 font-medium">{h}</th>)}</tr>
+                    <tr>
+                      <th className="py-1 font-medium">Status</th>
+                      <th className="py-1 font-medium text-right">Jobs</th>
+                      <th className="py-1 font-medium text-right">Added</th>
+                      <th className="hidden py-1 font-medium text-right md:table-cell">Updated</th>
+                      <th className="hidden py-1 font-medium text-right md:table-cell">Invalid</th>
+                    </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--vbase-border)]">
                     {data.imports.map((row) => (
-                      <tr key={row.status}><td className="py-1.5 capitalize">{row.status}</td><td className="py-1.5 text-right">{row.jobs}</td><td className="py-1.5 text-right">{row.rows_added}</td><td className="py-1.5 text-right">{row.rows_updated}</td><td className="py-1.5 text-right">{row.rows_invalid}</td></tr>
+                      <tr key={row.status}>
+                        <td className="py-1.5 capitalize">{row.status}</td>
+                        <td className="py-1.5 text-right">{row.jobs}</td>
+                        <td className="py-1.5 text-right">{row.rows_added}</td>
+                        <td className="hidden py-1.5 text-right md:table-cell">{row.rows_updated}</td>
+                        <td className="hidden py-1.5 text-right md:table-cell">{row.rows_invalid}</td>
+                      </tr>
                     ))}
                   </tbody>
                 </table>

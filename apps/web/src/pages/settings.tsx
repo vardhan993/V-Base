@@ -801,14 +801,14 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
         </Link>
       </div>
       <div className="overflow-x-auto">
-        <table className="vbase-table">
+        <table className="vbase-table vbase-table-fluid">
           <thead>
             <tr>
               <th>User</th>
               <th>Role</th>
-              <th>Status</th>
-              <th>Joined</th>
-              <th>Last login</th>
+              <th className="hidden md:table-cell">Status</th>
+              <th className="hidden md:table-cell">Joined</th>
+              <th className="hidden md:table-cell">Last login</th>
               <th className="text-right">Actions</th>
             </tr>
           </thead>
@@ -819,8 +819,17 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
                   <p className="font-medium text-[var(--vbase-slate800)]">
                     {row.full_name || row.username}
                     {row.id === currentUserId && <span className="ml-2 text-xs text-[var(--vbase-slate400)]">(you)</span>}
+                    <span
+                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium md:hidden ${
+                        row.is_active
+                          ? "bg-[var(--vbase-green)]/10 text-[var(--vbase-green)]"
+                          : "bg-[var(--vbase-red)]/10 text-[var(--vbase-red)]"
+                      }`}
+                    >
+                      {row.is_active ? "Active" : "Disabled"}
+                    </span>
                   </p>
-                  <p className="text-xs text-[var(--vbase-slate500)]">{row.email}</p>
+                  <p className="break-all text-xs text-[var(--vbase-slate500)]">{row.email}</p>
                 </td>
                 <td>
                   <span
@@ -833,7 +842,7 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
                     {row.is_superuser ? "Admin" : "Member"}
                   </span>
                 </td>
-                <td>
+                <td className="hidden md:table-cell">
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       row.is_active
@@ -844,10 +853,10 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
                     {row.is_active ? "Active" : "Disabled"}
                   </span>
                 </td>
-                <td className="text-[var(--vbase-slate500)]">{fmtWhen(row.created_at)}</td>
-                <td className="text-[var(--vbase-slate500)]">{fmtWhen(row.last_login_at)}</td>
+                <td className="hidden text-[var(--vbase-slate500)] md:table-cell">{fmtWhen(row.created_at)}</td>
+                <td className="hidden text-[var(--vbase-slate500)] md:table-cell">{fmtWhen(row.last_login_at)}</td>
                 <td>
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
                     {busy === row.id ? (
                       <IconLoader2 className="h-4 w-4 animate-spin text-[var(--vbase-slate400)]" />
                     ) : (
@@ -855,14 +864,14 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
                         <button
                           onClick={() => act(row, row.is_superuser ? "demote" : "promote")}
                           disabled={row.id === currentUserId}
-                          className="vbase-btn-ghost text-xs"
+                          className="vbase-btn-ghost whitespace-normal text-xs"
                         >
                           {row.is_superuser ? "Make member" : "Make admin"}
                         </button>
                         <button
                           onClick={() => act(row, row.is_active ? "deactivate" : "restore")}
                           disabled={row.id === currentUserId}
-                          className={`vbase-btn text-xs ${row.is_active ? "vbase-btn-danger" : "vbase-btn-secondary"}`}
+                          className={`vbase-btn whitespace-normal text-xs ${row.is_active ? "vbase-btn-danger" : "vbase-btn-secondary"}`}
                         >
                           {row.is_active ? "Disable" : "Restore"}
                         </button>

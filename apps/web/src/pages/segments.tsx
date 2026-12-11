@@ -269,7 +269,7 @@ function SegmentRecords({ segment, onClose }: { segment: Segment; onClose: () =>
           <p className="py-8 text-center text-sm text-[var(--vbase-slate500)]">Loading…</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
-            <table className="min-w-full text-xs">
+            <table className="w-full border-collapse text-xs vbase-table-fluid">
               <thead className="text-left uppercase tracking-wide text-[var(--vbase-slate400)]">
                 <tr>{Object.keys(items[0] || { id: 1 }).slice(0, 8).map((key) => <th key={key} className="px-2 py-1 font-medium">{key}</th>)}</tr>
               </thead>

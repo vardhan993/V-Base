@@ -703,7 +703,7 @@ function PreviewStep({
         ) : (
           <>
             <div className="max-h-[380px] overflow-auto">
-              <table className="vbase-table">
+              <table className="vbase-table vbase-table-fluid">
                 <thead>
                   <tr>
                     <th className="w-12 text-left">#</th>
@@ -1550,13 +1550,13 @@ function ResultStep({
             </div>
           </div>
           <div className="max-h-[360px] overflow-auto">
-            <table className="vbase-table">
+            <table className="vbase-table vbase-table-fluid">
               <thead>
                 <tr>
                   <th>Row</th>
                   <th>Severity</th>
                   <th>Field</th>
-                  <th>Raw value</th>
+                  <th className="hidden md:table-cell">Raw value</th>
                   <th>Message</th>
                 </tr>
               </thead>
@@ -1576,7 +1576,7 @@ function ResultStep({
                       </span>
                     </td>
                     <td className="text-[var(--vbase-slate600)]">{e.field || "—"}</td>
-                    <td className="max-w-[220px] truncate text-[var(--vbase-slate500)]">{e.raw_value || "—"}</td>
+                    <td className="hidden max-w-[220px] truncate text-[var(--vbase-slate500)] md:table-cell">{e.raw_value || "—"}</td>
                     <td className="text-[var(--vbase-slate700)]">{e.message}</td>
                   </tr>
                 ))}
@@ -1659,18 +1659,18 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
         </div>
       ) : jobs.length ? (
         <div className="overflow-x-auto">
-          <table className="vbase-table">
+          <table className="vbase-table vbase-table-fluid">
             <thead>
               <tr>
                 <th>File</th>
                 <th>Started</th>
-                <th>Status</th>
-                <th>Strategy</th>
+                <th className="hidden md:table-cell">Status</th>
+                <th className="hidden md:table-cell">Strategy</th>
                 <th className="text-right">Rows</th>
-                <th className="text-right">Added</th>
-                <th className="text-right">Updated</th>
-                <th className="text-right">Skipped</th>
-                <th className="text-right">Invalid</th>
+                <th className="hidden text-right md:table-cell">Added</th>
+                <th className="hidden text-right md:table-cell">Updated</th>
+                <th className="hidden text-right md:table-cell">Skipped</th>
+                <th className="hidden text-right md:table-cell">Invalid</th>
                 <th className="text-right">Action</th>
               </tr>
             </thead>
@@ -1680,13 +1680,24 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
                   <td>
                     <div className="flex items-center gap-2">
                       <IconFileSpreadsheet className="h-4 w-4 flex-shrink-0 text-[var(--vbase-slate500)]" />
-                      <span className="max-w-[220px] truncate font-medium text-[var(--vbase-slate800)]">{j.filename}</span>
+                      <span className="break-all font-medium text-[var(--vbase-slate800)]">{j.filename}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium md:hidden ${
+                          j.status === "completed"
+                            ? "bg-[var(--vbase-green)]/10 text-[var(--vbase-green)]"
+                            : j.status === "running"
+                            ? "bg-[var(--vbase-indigo)]/10 text-[var(--vbase-indigo)]"
+                            : "bg-[var(--vbase-bg-alt)] text-[var(--vbase-slate500)]"
+                        }`}
+                      >
+                        {j.status}
+                      </span>
                     </div>
                   </td>
-                  <td className="whitespace-nowrap text-[var(--vbase-slate500)]">
+                  <td className="text-[var(--vbase-slate500)]">
                     {j.created_at ? new Date(j.created_at).toLocaleString() : "—"}
                   </td>
-                  <td>
+                  <td className="hidden md:table-cell">
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                         j.status === "completed"
@@ -1699,20 +1710,20 @@ function HistoryStep({ onResume }: { onResume: (job: JobSummary) => void }) {
                       {j.status}
                     </span>
                   </td>
-                  <td className="text-xs text-[var(--vbase-slate500)]">{j.strategy || "—"}</td>
+                  <td className="hidden text-xs text-[var(--vbase-slate500)] md:table-cell">{j.strategy || "—"}</td>
                   <td className="text-right">{j.rows_total ?? 0}</td>
-                  <td className="text-right text-[var(--vbase-green)]">{j.rows_added ?? 0}</td>
-                  <td className="text-right text-[var(--vbase-indigo)]">{j.rows_updated ?? 0}</td>
-                  <td className="text-right">{j.rows_skipped ?? 0}</td>
-                  <td className="text-right">{j.rows_invalid ?? 0}</td>                   <td>
-                     <div className="flex items-center justify-end gap-2">
-                       <button onClick={() => onResume(j)} className="vbase-btn-ghost text-xs">
+                  <td className="hidden text-right text-[var(--vbase-green)] md:table-cell">{j.rows_added ?? 0}</td>
+                  <td className="hidden text-right text-[var(--vbase-indigo)] md:table-cell">{j.rows_updated ?? 0}</td>
+                  <td className="hidden text-right md:table-cell">{j.rows_skipped ?? 0}</td>
+                  <td className="hidden text-right md:table-cell">{j.rows_invalid ?? 0}</td>                   <td>
+                     <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
+                       <button onClick={() => onResume(j)} className="vbase-btn-ghost whitespace-normal text-xs">
                          Details
                        </button>
                        {j.status !== "running" && j.status !== "pending" && (
                          <button
                            onClick={() => deleteJob(j)}
-                           className="vbase-btn-ghost text-xs text-[var(--vbase-red)] hover:bg-[var(--vbase-red)]/5"
+                           className="vbase-btn-ghost whitespace-normal text-xs text-[var(--vbase-red)] hover:bg-[var(--vbase-red)]/5"
                          >
                            Delete
                          </button>

@@ -142,9 +142,18 @@ export function TeamPage() {
         ) : (
           <section className="vbase-card overflow-x-auto p-4 lg:col-span-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold"><IconUsers className="h-4 w-4" /> Team</h2>
-            <table className="mt-2 min-w-full text-sm">
+            <table className="mt-2 w-full border-collapse text-sm vbase-table-fluid">
               <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
-                <tr>{["Member", "Role", "Team", "Leads", "Open deals", "Pipeline", "Open acts", "Active"].map((h) => <th key={h} className="py-1.5 font-medium">{h}</th>)}</tr>
+                <tr>
+                <th className="py-1.5 font-medium">Member</th>
+                <th className="py-1.5 font-medium">Role</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Team</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Leads</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Open deals</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Pipeline</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Open acts</th>
+                <th className="py-1.5 font-medium">Active</th>
+              </tr>
               </thead>
               <tbody className="divide-y divide-[var(--vbase-border)]">
                 {members.map((member) => (
@@ -164,7 +173,7 @@ export function TeamPage() {
                         {["admin", "manager", "rep"].map((role) => <option key={role} value={role}>{role}</option>)}
                       </select>
                     </td>
-                    <td className="py-2">
+                    <td className="hidden py-2 md:table-cell">
                       <input
                         defaultValue={member.team || ""}
                         disabled={!isAdmin}
@@ -173,10 +182,10 @@ export function TeamPage() {
                         className="vbase-input h-7 w-24 text-xs"
                       />
                     </td>
-                    <td className="py-2 text-right tabular-nums">{member.leads_owned}</td>
-                    <td className="py-2 text-right tabular-nums">{member.open_deals}</td>
-                    <td className="py-2 text-right tabular-nums">{formatMoney(member.pipeline_value)}</td>
-                    <td className="py-2 text-right tabular-nums">{member.open_activities}</td>
+                    <td className="hidden py-2 text-right tabular-nums md:table-cell">{member.leads_owned}</td>
+                    <td className="hidden py-2 text-right tabular-nums md:table-cell">{member.open_deals}</td>
+                    <td className="hidden py-2 text-right tabular-nums md:table-cell">{formatMoney(member.pipeline_value)}</td>
+                    <td className="hidden py-2 text-right tabular-nums md:table-cell">{member.open_activities}</td>
                     <td className="py-2">
                       <input
                         type="checkbox"
@@ -199,17 +208,23 @@ export function TeamPage() {
       {!restricted && (
         <section className="vbase-card overflow-x-auto p-4">
           <h2 className="text-sm font-semibold">Audit log</h2>
-          <table className="mt-2 min-w-full text-xs">
+          <table className="mt-2 w-full border-collapse text-xs vbase-table-fluid">
             <thead className="text-left uppercase tracking-wide text-[var(--vbase-slate500)]">
-              <tr>{["When", "Actor", "Action", "Entity", "Details"].map((h) => <th key={h} className="py-1.5 font-medium">{h}</th>)}</tr>
+              <tr>
+                <th className="py-1.5 font-medium">When</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Actor</th>
+                <th className="py-1.5 font-medium">Action</th>
+                <th className="hidden py-1.5 font-medium md:table-cell">Entity</th>
+                <th className="py-1.5 font-medium">Details</th>
+              </tr>
             </thead>
             <tbody className="divide-y divide-[var(--vbase-border)]">
               {audit.map((row) => (
                 <tr key={row.id}>
                   <td className="py-1.5 whitespace-nowrap">{formatDateTime(row.created_at)}</td>
-                  <td className="py-1.5">{row.actor || "system"}</td>
+                  <td className="hidden py-1.5 md:table-cell">{row.actor || "system"}</td>
                   <td className="py-1.5">{row.action}</td>
-                  <td className="py-1.5">{row.entity_type}{row.entity_id ? ` #${row.entity_id}` : ""}</td>
+                  <td className="hidden py-1.5 md:table-cell">{row.entity_type}{row.entity_id ? ` #${row.entity_id}` : ""}</td>
                   <td className="py-1.5 text-[var(--vbase-slate600)]">{row.description || "—"}</td>
                 </tr>
               ))}

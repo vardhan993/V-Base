@@ -76,18 +76,26 @@ export function CrmCatalogPage() {
         <ProductPanel products={products} onChange={load} />
       ) : (
         <div className="vbase-card overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="w-full border-collapse text-sm vbase-table-fluid">
             <thead className="bg-[var(--vbase-bg-alt)] text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
-              <tr>{["Quote", "Account", "Deal", "Total", "Valid until", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+              <tr>
+                <th className="px-3 py-2 font-medium">Quote</th>
+                <th className="px-3 py-2 font-medium">Account</th>
+                <th className="hidden px-3 py-2 font-medium md:table-cell">Deal</th>
+                <th className="px-3 py-2 font-medium">Total</th>
+                <th className="hidden px-3 py-2 font-medium md:table-cell">Valid until</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 font-medium"></th>
+              </tr>
             </thead>
             <tbody className="divide-y divide-[var(--vbase-border)]">
               {quotes.map((quote) => (
                 <tr key={quote.id} className="hover:bg-[var(--vbase-bg-alt)]/60">
                   <td className="px-3 py-2 font-medium">{quote.quote_number}</td>
                   <td className="px-3 py-2 text-[var(--vbase-slate600)]">{quote.account_name || "—"}</td>
-                  <td className="px-3 py-2 text-[var(--vbase-slate600)]">{quote.opportunity_name || "—"}</td>
+                  <td className="hidden px-3 py-2 text-[var(--vbase-slate600)] md:table-cell">{quote.opportunity_name || "—"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatMoney(quote.total, quote.currency)}</td>
-                  <td className="px-3 py-2">{formatDate(quote.valid_until)}</td>
+                  <td className="hidden px-3 py-2 md:table-cell">{formatDate(quote.valid_until)}</td>
                   <td className="px-3 py-2 capitalize">{quote.status}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center justify-end gap-1">
@@ -165,17 +173,24 @@ function ProductPanel({ products, onChange }: { products: Product[]; onChange: (
     <div className="grid gap-4 lg:grid-cols-3">
       <section className="vbase-card p-4 lg:col-span-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold"><IconFileText className="h-4 w-4 text-[var(--vbase-indigo)]" /> Catalog</h2>
-        <table className="mt-3 min-w-full text-sm">
+        <table className="mt-3 w-full border-collapse text-sm vbase-table-fluid">
           <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
-            <tr>{["Name", "SKU", "Price", "Tax", "Active", ""].map((h) => <th key={h} className="py-1.5 font-medium">{h}</th>)}</tr>
+            <tr>
+              <th className="py-1.5 font-medium">Name</th>
+              <th className="hidden py-1.5 font-medium md:table-cell">SKU</th>
+              <th className="py-1.5 font-medium">Price</th>
+              <th className="hidden py-1.5 font-medium md:table-cell">Tax</th>
+              <th className="py-1.5 font-medium">Active</th>
+              <th className="py-1.5 font-medium"></th>
+            </tr>
           </thead>
           <tbody className="divide-y divide-[var(--vbase-border)]">
             {products.map((product) => (
               <tr key={product.id}>
                 <td className="py-2">{product.name}</td>
-                <td className="py-2 text-xs text-[var(--vbase-slate500)]">{product.sku || "—"}</td>
+                <td className="hidden py-2 text-xs text-[var(--vbase-slate500)] md:table-cell">{product.sku || "—"}</td>
                 <td className="py-2 tabular-nums">{formatMoney(product.unit_price, product.currency)}</td>
-                <td className="py-2">{product.tax_rate}%</td>
+                <td className="hidden py-2 md:table-cell">{product.tax_rate}%</td>
                 <td className="py-2">{product.is_active ? "Yes" : "Archived"}</td>
                 <td className="py-2 text-right">
                   <button onClick={() => remove(product)} aria-label={`Remove ${product.name}`} className="vbase-btn vbase-btn-icon-sm vbase-btn-danger-soft"><IconTrash2 className="h-3.5 w-3.5" /></button>
@@ -305,7 +320,7 @@ function QuoteComposer({
         </div>
 
         <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="w-full border-collapse text-sm vbase-table-fluid">
             <thead className="text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
               <tr>{["Description", "Qty", "Unit price", "Disc %", "Tax %", ""].map((h) => <th key={h} className="px-1 py-1 font-medium">{h}</th>)}</tr>
             </thead>

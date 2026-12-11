@@ -199,7 +199,7 @@ export function OpportunityImportPage() {
             </p>
           )}
           <div className="mt-3 max-h-[50vh] overflow-auto rounded-md border border-[var(--vbase-border)]">
-            <table className="min-w-full text-xs">
+            <table className="w-full border-collapse text-xs vbase-table-fluid">
               <thead className="sticky top-0 bg-[var(--vbase-bg-alt)] text-left uppercase tracking-wide text-[var(--vbase-slate500)]">
                 <tr><th className="px-2 py-1.5">Row</th><th className="px-2 py-1.5">Status</th><th className="px-2 py-1.5">Detail</th></tr>
               </thead>
