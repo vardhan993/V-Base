@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import pandas as pd
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus.api.deps import get_current_user
 from nexus.core.audit import record_activity
 from nexus.core.config import settings
-from nexus.core.db import get_session
+from nexus.core.db import get_session, get_session_factory
 from nexus.core.exceptions import BadRequestError, ImportError
 from nexus.core.phones import canonical_for_matching, normalize_phone
 from nexus.core.tenancy import organization_scope
@@ -45,7 +45,7 @@ _MAX_PREVIEW_COLS = 60
 #: endpoint live (rows added so far are visible while the run continues). Rows
 #: the database rejects are flagged and skipped — only a connection-level
 #: failure would give up the uncommitted batch.
-_FLUSH_EVERY = 25
+_FLUSH_EVERY = 100
 
 #: Row-level import behaviour.
 STRATEGIES = {
@@ -820,6 +820,7 @@ async def run_import(
 @router.post("/import/queue/{job_id}", status_code=status.HTTP_202_ACCEPTED)
 async def queue_import(
     job_id: int,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ):
@@ -849,6 +850,9 @@ async def queue_import(
         metadata={"strategy": job.strategy, "update_mode": job.update_mode},
     )
     await session.commit()
+    # Kick the job off immediately in the background instead of waiting for the
+    # poll loop, so large imports start at once and finish in one pass.
+    background_tasks.add_task(_run_queued_job, job.id)
     return {
         "job_id": job.id,
         "status": job.status,
@@ -872,6 +876,32 @@ async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str,
         raise ImportError("The import owner no longer exists")
     with organization_scope(owner.organization_id):
         return await run_import(job.id, False, session=session, current_user=owner)
+
+
+async def _run_queued_job(job_id: int) -> None:
+    """Run a queued import in the background as soon as it is queued.
+
+    Uses its own session so it is not tied to the request that queued it.
+    Falls back gracefully if the job is gone or already claimed.
+    """
+    from datetime import UTC, datetime
+
+    factory = get_session_factory()
+    async with factory() as session:
+        job = await session.get(ImportJob, job_id)
+        if job is None or job.status not in ("queued",):
+            return
+        try:
+            await execute_queued_job(session, job)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Background import job %s failed", job_id)
+            await session.rollback()
+            job = await session.get(ImportJob, job_id)
+            if job is not None:
+                job.status = "failed"
+                job.finished_at = datetime.now(UTC)
+                job.error_summary = (job.error_summary or str(exc))[:500]
+                await session.commit()
 
 
 @router.get("/import/progress/{job_id}")
