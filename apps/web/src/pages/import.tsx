@@ -580,7 +580,7 @@ function UploadStep({
           ref={inputRef}
           type="file"
           accept={allowed.join(",")}
-          className="hidden"
+          className="sr-only"
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
         <button
