@@ -32,11 +32,14 @@ from nexus.core.db import get_session_factory
 logger = logging.getLogger("vbase.import_queue")
 
 
-async def process_one(session_factory: Any = None) -> bool:
-    """Claim and run a single queued job. Returns False when the queue is empty.
+async def process_one(
+    session_factory: Any = None, job_id: int | None = None
+) -> bool:
+    """Claim and run a single queued job. Returns False when nothing to run.
 
     ``session_factory`` exists for tests and scripts that own their engine; the
-    running app leaves it out and uses the shared pool.
+    running app leaves it out and uses the shared pool. ``job_id``, when given,
+    restricts the claim to that job so a caller can run a specific import now.
     """
     from nexus.api.v1.import_ import execute_queued_job
     from nexus.database import ImportJob
@@ -44,37 +47,31 @@ async def process_one(session_factory: Any = None) -> bool:
     factory = session_factory or get_session_factory()
 
     async with factory() as session:
-        job = (
-            (
-                await session.execute(
-                    select(ImportJob)
-                    .where(ImportJob.status == "queued")
-                    .order_by(ImportJob.created_at)
-                    .limit(1)
-                    .with_for_update(skip_locked=True)
-                )
-            )
-            .scalars()
-            .first()
-        )
+        stmt = select(ImportJob).where(ImportJob.status == "queued")
+        if job_id is not None:
+            stmt = stmt.where(ImportJob.id == job_id)
+        stmt = stmt.order_by(ImportJob.created_at).limit(1).with_for_update(skip_locked=True)
+        job = (await session.execute(stmt)).scalars().first()
         if job is None:
             return False
-        job_id = job.id
-        # Release the row lock before the (long) run; the status update inside the
-        # runner marks it "running".
+        claimed_id = job.id
+        # Claim atomically so no other runner (poll loop or another worker)
+        # picks the same job while we run it.
+        job.status = "running"
+        job.started_at = datetime.now(UTC)
         await session.commit()
 
     async with factory() as session:
-        job = await session.get(ImportJob, job_id)
+        job = await session.get(ImportJob, claimed_id)
         if job is None:
             return True
         try:
             summary = await execute_queued_job(session, job)
-            logger.info("Import job %s completed: %s", job_id, summary.get("status"))
+            logger.info("Import job %s completed: %s", claimed_id, summary.get("status"))
         except Exception as exc:  # noqa: BLE001 - one bad job must not stop the queue
-            logger.exception("Import job %s failed", job_id)
+            logger.exception("Import job %s failed", claimed_id)
             await session.rollback()
-            job = await session.get(ImportJob, job_id)
+            job = await session.get(ImportJob, claimed_id)
             if job is not None:
                 job.status = "failed"
                 job.finished_at = datetime.now(UTC)

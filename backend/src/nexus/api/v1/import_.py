@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus.api.deps import get_current_user
 from nexus.core.audit import record_activity
 from nexus.core.config import settings
-from nexus.core.db import get_session, get_session_factory
+from nexus.core.db import get_session
 from nexus.core.exceptions import BadRequestError, ImportError
 from nexus.core.phones import canonical_for_matching, normalize_phone
 from nexus.core.tenancy import organization_scope
@@ -879,44 +879,10 @@ async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str,
 
 
 async def _run_queued_job(job_id: int) -> None:
-    """Run a queued import in the background as soon as it is queued.
+    """Run a queued import in the background as soon as it is queued."""
+    from nexus.core.import_queue import process_one
 
-    Claims the job with FOR UPDATE SKIP LOCKED so the poll loop cannot also
-    pick it up, then runs it with its own session.
-    """
-    from datetime import UTC, datetime
-
-    factory = get_session_factory()
-    # Atomic claim: only one runner wins; the other sees no queued row.
-    async with factory() as session:
-        job = (
-            await session.execute(
-                select(ImportJob)
-                .where(ImportJob.id == job_id, ImportJob.status == "queued")
-                .with_for_update(skip_locked=True)
-            )
-        ).scalars().first()
-        if job is None:
-            return
-        job.status = "running"
-        job.started_at = _utcnow()
-        await session.commit()
-
-    async with factory() as session:
-        job = await session.get(ImportJob, job_id)
-        if job is None:
-            return
-        try:
-            await execute_queued_job(session, job)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Background import job %s failed", job_id)
-            await session.rollback()
-            job = await session.get(ImportJob, job_id)
-            if job is not None:
-                job.status = "failed"
-                job.finished_at = datetime.now(UTC)
-                job.error_summary = (job.error_summary or str(exc))[:500]
-                await session.commit()
+    await process_one(job_id=job_id)
 
 
 @router.get("/import/progress/{job_id}")
