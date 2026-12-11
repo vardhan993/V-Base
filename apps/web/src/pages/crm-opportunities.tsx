@@ -286,9 +286,9 @@ export function CrmOpportunitiesPage() {
                   { label: "Amount", hidden: false },
                   { label: "Prob.", hidden: true },
                   { label: "Weighted", hidden: true },
-                  { label: "Close", hidden: false },
+                  { label: "Close", hidden: true },
                   { label: "Owner", hidden: true },
-                  { label: "Status", hidden: false },
+                  { label: "Status", hidden: true },
                 ].map((col) => (
                   <th
                     key={col.label}
@@ -314,9 +314,9 @@ export function CrmOpportunitiesPage() {
                   <td className="px-3 py-2 text-right tabular-nums">{formatMoney(deal.amount, deal.currency)}</td>
                   <td className="hidden px-3 py-2 text-right tabular-nums md:table-cell">{deal.probability}%</td>
                   <td className="hidden px-3 py-2 text-right tabular-nums md:table-cell">{formatMoney(deal.weighted_value, deal.currency)}</td>
-                  <td className={`px-3 py-2 whitespace-nowrap ${deal.overdue_close ? "text-[var(--vbase-red)]" : ""}`}>{formatDate(deal.expected_close_date)}</td>
+                  <td className={`hidden px-3 py-2 whitespace-nowrap md:table-cell ${deal.overdue_close ? "text-[var(--vbase-red)]" : ""}`}>{formatDate(deal.expected_close_date)}</td>
                   <td className="hidden px-3 py-2 text-[var(--vbase-slate600)] md:table-cell">{deal.owner_name || "—"}</td>
-                  <td className="px-3 py-2 capitalize">{deal.status}</td>
+                  <td className="hidden px-3 py-2 capitalize md:table-cell">{deal.status}</td>
                 </tr>
               ))}
               {!rows.length && (

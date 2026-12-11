@@ -329,7 +329,7 @@ export function LeadsPage() {
                       { label: "Lead", hidden: false },
                       { label: "Company", hidden: false },
                       { label: "Stage", hidden: false },
-                      { label: "Status", hidden: false },
+                      { label: "Status", hidden: true },
                       { label: "Priority", hidden: true },
                       { label: "Score", hidden: true },
                       { label: "Follow-up", hidden: true },
@@ -479,7 +479,7 @@ function LeadRow({
       <td className="px-3 py-3">
         <StageChip value={lead.lifecycle_stage} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <span className="text-sm text-[var(--vbase-slate700)]">{lead.lead_status}</span>
       </td>
       <td className="hidden px-3 py-3 md:table-cell">
