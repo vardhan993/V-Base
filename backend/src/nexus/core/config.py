@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     #: the browser's request, so the request does not hit a proxy timeout. The
     #: SPA reads the value from /import/options; the API does not switch modes
     #: on its own, because a caller may still ask for the synchronous run.
-    import_queue_threshold_rows: int = 1
+    import_queue_threshold_rows: int = 500
     #: Run queued imports inside the API process. On by default so a queued job
     #: is never stranded on a host without a separate worker service. Two
     #: runners are safe: jobs are claimed with FOR UPDATE SKIP LOCKED.

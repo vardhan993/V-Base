@@ -45,7 +45,7 @@ _MAX_PREVIEW_COLS = 60
 #: endpoint live (rows added so far are visible while the run continues). Rows
 #: the database rejects are flagged and skipped — only a connection-level
 #: failure would give up the uncommitted batch.
-_FLUSH_EVERY = 100
+_FLUSH_EVERY = 25
 
 #: Row-level import behaviour.
 STRATEGIES = {
@@ -881,15 +881,30 @@ async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str,
 async def _run_queued_job(job_id: int) -> None:
     """Run a queued import in the background as soon as it is queued.
 
-    Uses its own session so it is not tied to the request that queued it.
-    Falls back gracefully if the job is gone or already claimed.
+    Claims the job with FOR UPDATE SKIP LOCKED so the poll loop cannot also
+    pick it up, then runs it with its own session.
     """
     from datetime import UTC, datetime
 
     factory = get_session_factory()
+    # Atomic claim: only one runner wins; the other sees no queued row.
+    async with factory() as session:
+        job = (
+            await session.execute(
+                select(ImportJob)
+                .where(ImportJob.id == job_id, ImportJob.status == "queued")
+                .with_for_update(skip_locked=True)
+            )
+        ).scalars().first()
+        if job is None:
+            return
+        job.status = "running"
+        job.started_at = _utcnow()
+        await session.commit()
+
     async with factory() as session:
         job = await session.get(ImportJob, job_id)
-        if job is None or job.status not in ("queued",):
+        if job is None:
             return
         try:
             await execute_queued_job(session, job)
