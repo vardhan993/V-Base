@@ -11,6 +11,8 @@ interface Command {
   shortcut?: string;
   icon: any;
   section?: string;
+  /** Operator-only screen: the API refuses it for anyone else. */
+  adminOnly?: boolean;
 }
 
 const COMMANDS: Command[] = [
@@ -22,7 +24,7 @@ const COMMANDS: Command[] = [
   { id: "lists", label: "Go to Lists", href: "/lists", icon: IconHash, shortcut: "g l", section: "Navigation" },
   { id: "saved-views", label: "Go to Saved Views", href: "/saved-views", icon: IconUsers, shortcut: "", section: "Navigation" },
   { id: "custom-fields", label: "Go to Custom Fields", href: "/custom-fields", icon: IconHash, shortcut: "", section: "Navigation" },
-  { id: "backup", label: "Open Backup & Restore", href: "/backup", icon: IconSettings, shortcut: "", section: "Navigation" },
+  { id: "backup", label: "Open Backup & Restore", href: "/backup", icon: IconSettings, shortcut: "", section: "Navigation", adminOnly: true },
   { id: "import", label: "Open Import Center", href: "/import", icon: IconFileSpreadsheet, shortcut: "i", section: "Import" },
   { id: "analytics", label: "Go to Analytics", href: "/analytics", icon: IconActivity, shortcut: "a", section: "Navigation" },
   { id: "settings", label: "Open Settings", href: "/settings", icon: IconSettings, shortcut: ",", section: "Navigation" },
@@ -32,8 +34,13 @@ const COMMANDS: Command[] = [
 
 export function CommandPalette() {
   const { open, setOpen, input, setInput } = useCommandPaletteStore();
-  const { logout } = useAuthStore();
-  const [results, setResults] = useState<Command[]>(COMMANDS);
+  const { user, logout } = useAuthStore();
+  const isOperator = Boolean(user?.is_superuser);
+  const available = useMemo(
+    () => COMMANDS.filter((c) => isOperator || !c.adminOnly),
+    [isOperator],
+  );
+  const [results, setResults] = useState<Command[]>(available);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -48,13 +55,13 @@ export function CommandPalette() {
 
   useEffect(() => {
     const q = input.trim().toLowerCase();
-    let filtered = COMMANDS;
+    let filtered = available;
     if (q) {
-      filtered = COMMANDS.filter((c) => c.label.toLowerCase().includes(q) || c.id.includes(q));
+      filtered = available.filter((c) => c.label.toLowerCase().includes(q) || c.id.includes(q));
     }
     setResults(filtered);
     setSelectedIndex(0);
-  }, [input]);
+  }, [input, available]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     const items = results;

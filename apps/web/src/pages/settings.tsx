@@ -136,7 +136,12 @@ export function SettingsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--vbase-border)] pb-2">
-        {TABS.filter((t) => t.id !== "users" || user?.is_superuser).map((t) => (
+        {TABS.filter(
+          (t) =>
+            // Users and PostgreSQL details are operator screens; the calls
+            // behind them are refused for everyone else, so do not offer them.
+            (t.id !== "users" && t.id !== "database") || user?.is_superuser,
+        ).map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
@@ -190,6 +195,7 @@ function useAppInfo() {
 
 function GeneralTab() {
   const { info, loading, error } = useAppInfo();
+  const isOperator = Boolean(useAuthStore((s) => s.user?.is_superuser));
 
   if (loading) return <TabLoading label="Loading application info…" />;
   if (error) return <TabError message={error} />;
@@ -204,29 +210,33 @@ function GeneralTab() {
         <Field label="Database engine" value={info?.database_engine ?? "postgresql"} />
       </Card>
 
-      <Card title="Files & maintenance" icon={<IconHardDrive className="h-4 w-4" />}>
-        <Field label="Uploads directory" value={info?.uploads_path ?? "—"} mono />
-        <Field label="Backups directory" value={info?.backups_path ?? "—"} mono />
-        <Field
-          label="pg_dump available"
-          value={
-            info?.pg_dump_available
-              ? "Yes — physical dumps enabled"
-              : "No — falling back to validated JSON snapshots"
-          }
-        />
-        {info?.pg_dump_binary && <Field label="pg_dump binary" value={info.pg_dump_binary} mono />}
-        <Field label="Last backup" value={info?.last_backup?.created_at ? fmtWhen(info.last_backup.created_at) : "Never"} />
-        <div className="pt-2">
-          <Link to="/backup" className="vbase-btn-secondary inline-flex items-center gap-1.5">
-            <IconDatabase className="h-4 w-4" />
-            <span>Open Backup &amp; Restore</span>
-            <IconArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </Card>
+      {/* Server paths, backup tools and the mail provider are operator-only:
+          the API refuses them for a member, so the card would only show errors. */}
+      {isOperator && (
+        <Card title="Files & maintenance" icon={<IconHardDrive className="h-4 w-4" />}>
+          <Field label="Uploads directory" value={info?.uploads_path ?? "—"} mono />
+          <Field label="Backups directory" value={info?.backups_path ?? "—"} mono />
+          <Field
+            label="pg_dump available"
+            value={
+              info?.pg_dump_available
+                ? "Yes — physical dumps enabled"
+                : "No — falling back to validated JSON snapshots"
+            }
+          />
+          {info?.pg_dump_binary && <Field label="pg_dump binary" value={info.pg_dump_binary} mono />}
+          <Field label="Last backup" value={info?.last_backup?.created_at ? fmtWhen(info.last_backup.created_at) : "Never"} />
+          <div className="pt-2">
+            <Link to="/backup" className="vbase-btn-secondary inline-flex items-center gap-1.5">
+              <IconDatabase className="h-4 w-4" />
+              <span>Open Backup &amp; Restore</span>
+              <IconArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </Card>
+      )}
 
-      <EmailCard />
+      {isOperator && <EmailCard />}
     </div>
   );
 }
@@ -386,6 +396,7 @@ function EmailCard() {
 
 function DatabaseTab() {
   const { info, loading, error, reload } = useAppInfo();
+  const isOperator = Boolean(useAuthStore((s) => s.user?.is_superuser));
 
   if (loading) return <TabLoading label="Querying PostgreSQL…" />;
   if (error) return <TabError message={error} onRetry={reload} />;
@@ -412,12 +423,14 @@ function DatabaseTab() {
           <Bullet ok>Prepared-statement caching disabled automatically behind PgBouncer poolers.</Bullet>
           <Bullet ok>Schema changes are applied only through Alembic migrations.</Bullet>
         </ul>
-        <div className="pt-3">
-          <Link to="/backup" className="vbase-btn-secondary inline-flex items-center gap-1.5">
-            <IconDatabase className="h-4 w-4" />
-            <span>Backup &amp; recovery</span>
-          </Link>
-        </div>
+        {isOperator && (
+          <div className="pt-3">
+            <Link to="/backup" className="vbase-btn-secondary inline-flex items-center gap-1.5">
+              <IconDatabase className="h-4 w-4" />
+              <span>Backup &amp; recovery</span>
+            </Link>
+          </div>
+        )}
       </Card>
     </div>
   );
