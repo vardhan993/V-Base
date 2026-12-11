@@ -16,6 +16,7 @@ from nexus.core.automation import scheduled_dispatch
 from nexus.core.config import settings
 from nexus.core.db import database_health, dispose_engine, get_session_factory, init_db
 from nexus.core.import_queue import drain as drain_import_queue
+from nexus.core.import_queue import recover_stale as recover_stale_imports
 from nexus.core.logging_config import configure_logging
 from nexus.core.middleware import (
     CsrfOriginMiddleware,
@@ -40,6 +41,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     automation_task: asyncio.Task | None = None
     if settings.automation_poll_enabled:
         automation_task = asyncio.create_task(_automation_poll_loop())
+    if settings.import_poll_enabled:
+        try:
+            await recover_stale_imports()
+        except Exception:
+            logger.exception("Stale import recovery failed at startup")
     import_task: asyncio.Task | None = None
     if settings.import_poll_enabled:
         import_task = asyncio.create_task(_import_queue_loop())
@@ -122,6 +128,9 @@ async def _import_queue_loop() -> None:
     while True:
         await asyncio.sleep(settings.import_poll_seconds)
         try:
+            recovered = await recover_stale_imports()
+            if recovered:
+                logger.info("Recovered %s stale import(s)", recovered)
             processed = await drain_import_queue(limit=settings.import_batch_size)
             if processed:
                 logger.info("Import queue ran %s job(s)", processed)

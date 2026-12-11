@@ -80,6 +80,38 @@ async def process_one(
     return True
 
 
+async def recover_stale(
+    session_factory: Any = None, stale_minutes: int = 30
+) -> int:
+    """Re-queue imports stuck in ``running`` longer than ``stale_minutes``.
+
+    A worker that dies mid-run leaves the job ``running`` with its partial
+    counters. This moves such jobs back to ``queued`` so a runner picks them
+    up again; the run loop clears and rebuilds their rows.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from nexus.database import ImportJob
+
+    factory = session_factory or get_session_factory()
+    cutoff = datetime.now(UTC) - timedelta(minutes=stale_minutes)
+    async with factory() as session:
+        stmt = (
+            select(ImportJob)
+            .where(ImportJob.status == "running")
+            .where(
+                (ImportJob.started_at.is_(None))
+                | (ImportJob.started_at < cutoff)
+            )
+        )
+        jobs = list((await session.execute(stmt)).scalars().all())
+        for job in jobs:
+            job.status = "queued"
+            job.error_summary = "Re-queued after a stale run"
+        await session.commit()
+        return len(jobs)
+
+
 async def drain(limit: int | None = None, session_factory: Any = None) -> int:
     """Run queued jobs until the queue is empty or ``limit`` jobs are done."""
     processed = 0
