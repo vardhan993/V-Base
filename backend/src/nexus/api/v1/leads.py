@@ -154,7 +154,20 @@ async def _apply_score(session: AsyncSession, lead: Lead, config=None, *, commit
     if config is None:
         config = await _load_scoring_config(session)
     total, recent = await _activity_counts(session, lead.id)
-    result = score_lead(lead, config=config, activity_count=total, recent_activity_count=recent)
+    last_activity_at = (
+        await session.execute(
+            select(func.max(ActivityLog.created_at)).where(
+                ActivityLog.entity_type == "leads", ActivityLog.entity_id == lead.id
+            )
+        )
+    ).scalar()
+    result = score_lead(
+        lead,
+        config=config,
+        activity_count=total,
+        recent_activity_count=recent,
+        last_activity_at=last_activity_at,
+    )
     lead.lead_score = result.total_score
     lead.score_breakdown = result.breakdown
     lead.score_updated_at = datetime.datetime.now(datetime.UTC)
@@ -316,6 +329,76 @@ async def update_scoring_rules(
     )
     await session.commit()
     return await get_scoring_rules(session=session, current_user=current_user)
+
+
+# ---------------------------------------------------------------------------
+# Trends + outcome feedback
+# ---------------------------------------------------------------------------
+
+
+@router.get("/leads/trends")
+async def lead_score_trends(
+    session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)
+):
+    """Monthly cohort averages for lead score and data quality."""
+    stmt = (
+        select(
+            func.date_trunc("month", Lead.created_at).label("period"),
+            func.count(Lead.id).label("count"),
+            func.coalesce(func.avg(Lead.lead_score), 0).label("avg_score"),
+            func.coalesce(func.avg(Lead.data_quality_score), 0).label("avg_quality"),
+        )
+        .group_by(func.date_trunc("month", Lead.created_at))
+        .order_by(func.date_trunc("month", Lead.created_at).desc())
+        .limit(12)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [
+        {
+            "period": row.period.isoformat() if row.period else None,
+            "count": int(row.count or 0),
+            "avg_score": round(float(row.avg_score or 0), 1),
+            "avg_quality": round(float(row.avg_quality or 0), 1),
+        }
+        for row in rows
+    ]
+
+
+@router.post("/leads/{lead_id}/outcome", response_model=LeadResponse)
+async def record_lead_outcome(
+    lead_id: int,
+    body: dict[str, Any],
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(get_current_user),
+):
+    """Record a won/lost outcome for scoring feedback."""
+    lead = await session.get(Lead, lead_id)
+    if not lead:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+    outcome = str(body.get("outcome") or "").lower()
+    if outcome not in ("won", "lost"):
+        raise HTTPException(status_code=400, detail="outcome must be 'won' or 'lost'")
+    reason = body.get("reason")
+    if outcome == "won":
+        lead.lead_status = "Qualified"
+        lead.lifecycle_stage = "Qualified"
+    else:
+        lead.lead_status = "Disqualified"
+        lead.lifecycle_stage = "Unqualified"
+        if reason:
+            lead.disqualified_reason = str(reason)
+    await record_activity(
+        session,
+        action="lead_outcome",
+        user_id=current_user.id,
+        entity_type="leads",
+        entity_id=lead.id,
+        description=f"Lead marked {outcome}",
+        metadata={"outcome": outcome, "reason": reason},
+    )
+    await session.commit()
+    await session.refresh(lead)
+    return _serialise(lead)
 
 
 # ---------------------------------------------------------------------------

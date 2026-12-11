@@ -17,6 +17,7 @@ below are used until someone changes them.
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -195,6 +196,7 @@ def score_lead(
     config: ScoringConfig | None = None,
     activity_count: int = 0,
     recent_activity_count: int = 0,
+    last_activity_at: Any = None,
 ) -> ScoreResult:
     """Score ``lead`` and return the number *and* the reason for every rule.
 
@@ -354,6 +356,21 @@ def score_lead(
     engagement_max = sum(config.weight(key) for key in DEFAULT_WEIGHTS if key in _ENGAGEMENT_KEYS)
     engagement_earned = sum(rule.points for rule in rules if rule.kind == "engagement")
     engagement_score = _clamp(round(100 * engagement_earned / engagement_max)) if engagement_max else 0
+    # Lead decay: keep old interactions from keeping a lead hot forever.
+    if activity_count > 0 and last_activity_at is not None:
+        last_dt = last_activity_at
+        if isinstance(last_dt, str):
+            try:
+                last_dt = datetime.datetime.fromisoformat(last_dt.replace("Z", "+00:00"))
+            except ValueError:
+                last_dt = None
+        if last_dt is not None:
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=datetime.timezone.utc)
+            days = (datetime.datetime.now(datetime.timezone.utc) - last_dt).days
+            if days > 30:
+                decay = max(0.25, 1.0 - (days - 30) / 90.0)
+                engagement_score = _clamp(round(engagement_score * decay))
     total = _clamp(round(fit_score * FIT_WEIGHT + engagement_score * (1 - FIT_WEIGHT)))
 
     return ScoreResult(
