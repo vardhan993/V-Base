@@ -276,11 +276,30 @@ export function CrmOpportunitiesPage() {
         </div>
       ) : (
         <div className="vbase-card overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="vbase-table-fluid min-w-full text-sm">
             <thead className="bg-[var(--vbase-bg-alt)] text-left text-[11px] uppercase tracking-wide text-[var(--vbase-slate500)]">
               <tr>
-                {["Deal", "Account", "Stage", "Amount", "Prob.", "Weighted", "Close", "Owner", "Status"].map((h) => (
-                  <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>
+                {[
+                  { label: "Deal", hidden: false },
+                  { label: "Account", hidden: false },
+                  { label: "Stage", hidden: false },
+                  { label: "Amount", hidden: false },
+                  { label: "Prob.", hidden: true },
+                  { label: "Weighted", hidden: true },
+                  { label: "Close", hidden: false },
+                  { label: "Owner", hidden: true },
+                  { label: "Status", hidden: false },
+                ].map((col) => (
+                  <th
+                    key={col.label}
+                    className={
+                      col.hidden
+                        ? "hidden whitespace-nowrap px-3 py-2 font-medium md:table-cell"
+                        : "whitespace-nowrap px-3 py-2 font-medium"
+                    }
+                  >
+                    {col.label}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -293,10 +312,10 @@ export function CrmOpportunitiesPage() {
                   <td className="px-3 py-2 text-[var(--vbase-slate600)]">{deal.account_name || "—"}</td>
                   <td className="px-3 py-2">{deal.stage_name}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatMoney(deal.amount, deal.currency)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{deal.probability}%</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatMoney(deal.weighted_value, deal.currency)}</td>
+                  <td className="hidden px-3 py-2 text-right tabular-nums md:table-cell">{deal.probability}%</td>
+                  <td className="hidden px-3 py-2 text-right tabular-nums md:table-cell">{formatMoney(deal.weighted_value, deal.currency)}</td>
                   <td className={`px-3 py-2 whitespace-nowrap ${deal.overdue_close ? "text-[var(--vbase-red)]" : ""}`}>{formatDate(deal.expected_close_date)}</td>
-                  <td className="px-3 py-2 text-[var(--vbase-slate600)]">{deal.owner_name || "—"}</td>
+                  <td className="hidden px-3 py-2 text-[var(--vbase-slate600)] md:table-cell">{deal.owner_name || "—"}</td>
                   <td className="px-3 py-2 capitalize">{deal.status}</td>
                 </tr>
               ))}

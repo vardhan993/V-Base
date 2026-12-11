@@ -112,7 +112,7 @@ export function ContactPage() {
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--vbase-indigo)]/10 text-[var(--vbase-indigo)]">
             <IconUsers className="h-5 w-5" />
@@ -173,7 +173,7 @@ export function ContactPage() {
         ) : (
           <>
             <div className="overflow-auto">
-              <table className="w-full border-collapse">
+              <table className="vbase-table-fluid w-full border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--vbase-border)] bg-[var(--vbase-bg-alt)]">
                     <th className="w-10 px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
@@ -185,13 +185,13 @@ export function ContactPage() {
                         className="h-4 w-4 rounded border-[var(--vbase-border)] text-[var(--vbase-indigo)]"
                       />
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       ID
                     </th>
                     <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
                       Contact
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Job title
                     </th>
                     <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
@@ -200,25 +200,25 @@ export function ContactPage() {
                     <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
                       Stage
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Email
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Email status
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Phone
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Phone status
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       LinkedIn
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Quality
                     </th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Updated
                     </th>
                     <th className="w-12 px-3 py-3"></th>
@@ -284,7 +284,7 @@ function ContactRow({
           className="h-4 w-4 rounded border-[var(--vbase-border)] text-[var(--vbase-indigo)]"
         />
       </td>
-      <td className="px-3 py-3 text-right">
+      <td className="hidden px-3 py-3 text-right md:table-cell">
         <span
           className="font-mono text-xs text-[var(--vbase-slate500)] whitespace-nowrap"
           title={`Record ID ${contact.id}`}
@@ -311,7 +311,7 @@ function ContactRow({
           </div>
         </div>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <ClippedText maxWidth="max-w-[160px]" className="text-sm text-[var(--vbase-slate700)]">
           {contact.job_title || "—"}
         </ClippedText>
@@ -322,7 +322,7 @@ function ContactRow({
       <td className="px-3 py-3">
         <StageBadge stage={contact.stage} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         {contact.email ? (
           <span className="inline-flex min-w-0 items-center gap-1.5 text-sm text-[var(--vbase-slate800)]">
             <IconMail className="h-3.5 w-3.5 flex-shrink-0 text-[var(--vbase-slate500)]" />
@@ -334,16 +334,16 @@ function ContactRow({
           <span className="text-sm text-[var(--vbase-slate400)]">—</span>
         )}
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <StatusChip status={contact.email_status} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <PhoneCell phone={contact.phone} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <StatusChip status={contact.phone_status} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         {contact.linkedin_url ? (
           <a
             href={contact.linkedin_url}
@@ -359,10 +359,10 @@ function ContactRow({
           <span className="text-sm text-[var(--vbase-slate400)]">—</span>
         )}
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <QualityChip score={contact.data_quality_score} />
       </td>
-      <td className="whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)]">
+      <td className="hidden whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)] md:table-cell">
         {contact.updated_at ? new Date(contact.updated_at).toLocaleDateString() : "—"}
       </td>
       <td className="px-3 py-3">
@@ -584,7 +584,7 @@ function FiltersBarCRM({
     (filters.data_quality_min != null || filters.data_quality_max != null ? 1 : 0);
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <div className="flex flex-1 flex-wrap items-center gap-3">
         <div className="relative flex-1 max-w-xs">
           <IconSearch className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--vbase-slate400)]" />

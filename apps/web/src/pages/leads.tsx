@@ -168,7 +168,7 @@ export function LeadsPage() {
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--vbase-indigo)]/10 text-[var(--vbase-indigo)]">
             <IconSparkle className="h-5 w-5" />
@@ -313,7 +313,7 @@ export function LeadsPage() {
         ) : (
           <>
             <div className="overflow-auto">
-              <table className="w-full border-collapse">
+              <table className="vbase-table-fluid w-full border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--vbase-border)] bg-[var(--vbase-bg-alt)]">
                     <th className="w-10 px-3 py-3">
@@ -325,16 +325,27 @@ export function LeadsPage() {
                         className="h-4 w-4 rounded border-[var(--vbase-border)] text-[var(--vbase-indigo)]"
                       />
                     </th>
-                    {["Lead", "Company", "Stage", "Status", "Priority", "Score", "Follow-up", "Updated"].map(
-                      (heading) => (
-                        <th
-                          key={heading}
-                          className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]"
-                        >
-                          {heading}
-                        </th>
-                      ),
-                    )}
+                    {[
+                      { label: "Lead", hidden: false },
+                      { label: "Company", hidden: false },
+                      { label: "Stage", hidden: false },
+                      { label: "Status", hidden: false },
+                      { label: "Priority", hidden: true },
+                      { label: "Score", hidden: true },
+                      { label: "Follow-up", hidden: true },
+                      { label: "Updated", hidden: true },
+                    ].map((col) => (
+                      <th
+                        key={col.label}
+                        className={
+                          col.hidden
+                            ? "hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell"
+                            : "px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]"
+                        }
+                      >
+                        {col.label}
+                      </th>
+                    ))}
                     <th className="w-12 px-3 py-3"></th>
                   </tr>
                 </thead>
@@ -471,10 +482,10 @@ function LeadRow({
       <td className="px-3 py-3">
         <span className="text-sm text-[var(--vbase-slate700)]">{lead.lead_status}</span>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <PriorityChip value={lead.priority} />
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <span
           className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--vbase-slate800)]"
           title={lead.score_summary || undefined}
@@ -483,7 +494,7 @@ function LeadRow({
           {lead.lead_score}
         </span>
       </td>
-      <td className="whitespace-nowrap px-3 py-3">
+      <td className="hidden whitespace-nowrap px-3 py-3 md:table-cell">
         {lead.next_follow_up_at ? (
           <span className={overdue ? "text-sm font-medium text-[var(--vbase-red)]" : "text-sm text-[var(--vbase-slate600)]"}>
             {new Date(lead.next_follow_up_at).toLocaleDateString()}
@@ -493,7 +504,7 @@ function LeadRow({
           <span className="text-sm text-[var(--vbase-slate400)]">—</span>
         )}
       </td>
-      <td className="whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)]">
+      <td className="hidden whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)] md:table-cell">
         {lead.updated_at ? new Date(lead.updated_at).toLocaleDateString() : "—"}
       </td>
       <td className="px-3 py-3">
