@@ -189,7 +189,7 @@ export function CompaniesPage() {
         ) : (
           <>
             <div className="overflow-auto">
-              <table className="w-full border-collapse">
+              <table className="vbase-table-fluid w-full border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--vbase-border)] bg-[var(--vbase-bg-alt)]">
                     <th className="w-10 px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
@@ -201,31 +201,37 @@ export function CompaniesPage() {
                         className="h-4 w-4 rounded border-[var(--vbase-border)] text-[var(--vbase-indigo)]"
                       />
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    {/* Phones show the four columns that identify a company.
+                        The rest would squeeze each column to a few characters,
+                        so they appear from the md breakpoint up. */}
+                    <th className="hidden px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
+                      ID
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
                       Company
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Domain
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Website
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Industry
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Size
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Location
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
                       Contacts
                     </th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Quality
                     </th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)]">
+                    <th className="hidden px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider text-[var(--vbase-slate500)] md:table-cell">
                       Updated
                     </th>
                     <th className="w-12 px-3 py-3"></th>
@@ -299,7 +305,7 @@ function CompanyRow({
           className="h-4 w-4 rounded border-[var(--vbase-border)] text-[var(--vbase-indigo)]"
         />
       </td>
-      <td className="px-3 py-3 text-right">
+      <td className="hidden px-3 py-3 text-right md:table-cell">
         <span
           className="font-mono text-xs text-[var(--vbase-slate500)] whitespace-nowrap"
           title={`Record ID ${company.id}`}
@@ -335,12 +341,12 @@ function CompanyRow({
           </div>
         </div>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <span className="block max-w-[160px] truncate text-sm text-[var(--vbase-slate700)]" title={company.domain || undefined}>
           {company.domain || <span className="text-[var(--vbase-slate400)]">—</span>}
         </span>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         {company.website ? (
           <a
             href={company.website}
@@ -356,17 +362,17 @@ function CompanyRow({
           <span className="text-sm text-[var(--vbase-slate400)]">—</span>
         )}
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <span className="block max-w-[140px] truncate text-sm text-[var(--vbase-slate700)]" title={company.industry || undefined}>
           {company.industry || <span className="text-[var(--vbase-slate400)]">—</span>}
         </span>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <span className="whitespace-nowrap text-sm text-[var(--vbase-slate700)]">
           {company.company_size || <span className="text-[var(--vbase-slate400)]">—</span>}
         </span>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <div className="max-w-[160px] truncate text-sm" title={[company.city, company.country].filter(Boolean).join(", ") || undefined}>
           {company.city ? (
             <>
@@ -386,10 +392,10 @@ function CompanyRow({
           </span>
         </div>
       </td>
-      <td className="px-3 py-3">
+      <td className="hidden px-3 py-3 md:table-cell">
         <QualityChip score={company.data_quality_score} />
       </td>
-      <td className="whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)]">
+      <td className="hidden whitespace-nowrap px-3 py-3 text-right text-sm text-[var(--vbase-slate500)] md:table-cell">
         {company.updated_at ? new Date(company.updated_at).toLocaleDateString() : "—"}
       </td>
       <td className="px-3 py-3">

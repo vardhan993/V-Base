@@ -700,6 +700,7 @@
       overflow-wrap: anywhere;
       padding: 0.5rem;
     }
+
   }
 
   .vbase-table tr:hover td {
@@ -739,5 +740,30 @@
 
   .dark .vbase-skeleton {
     background-color: var(--vbase-slate700);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Phones: tables with their own markup (Companies) wrap their cells.
+ *
+ * This block is deliberately outside @layer. Tailwind's utilities layer owns
+ * `white-space` and `overflow` for `.truncate`, and a cascade layer beats
+ * specificity, so the same rule inside @layer components was ignored and a
+ * long company name stayed on one line and was cut off at the screen edge.
+ * ------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  /* Headers keep their own single line; only the cells release truncation. */
+  .vbase-table-fluid td {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .vbase-table-fluid .truncate {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    /* Break between words first; a bare URL can still break anywhere. */
+    overflow-wrap: break-word;
+    text-overflow: clip;
   }
 }
