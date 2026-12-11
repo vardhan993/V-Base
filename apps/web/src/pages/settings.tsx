@@ -819,15 +819,6 @@ function UsersTab({ currentUserId }: { currentUserId?: number }) {
                   <p className="font-medium text-[var(--vbase-slate800)]">
                     {row.full_name || row.username}
                     {row.id === currentUserId && <span className="ml-2 text-xs text-[var(--vbase-slate400)]">(you)</span>}
-                    <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium md:hidden ${
-                        row.is_active
-                          ? "bg-[var(--vbase-green)]/10 text-[var(--vbase-green)]"
-                          : "bg-[var(--vbase-red)]/10 text-[var(--vbase-red)]"
-                      }`}
-                    >
-                      {row.is_active ? "Active" : "Disabled"}
-                    </span>
                   </p>
                   <p className="break-all text-xs text-[var(--vbase-slate500)]">{row.email}</p>
                 </td>
