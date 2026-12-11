@@ -17,7 +17,6 @@ import {
   IconMailPlus,
   IconMergeIcon,
   IconShieldCheck,
-  IconStarIcon,
   IconTagsIcon,
   IconUsers,
   IconWandSparkles,
@@ -86,8 +85,8 @@ function Navbar({ signedIn }: { signedIn: boolean }) {
           <button onClick={() => scrollTo("features")} className="transition-colors hover:text-[var(--vbase-indigo)]">
             Features
           </button>
-          <button onClick={() => scrollTo("testimonials")} className="transition-colors hover:text-[var(--vbase-indigo)]">
-            Testimonials
+          <button onClick={() => scrollTo("ai")} className="transition-colors hover:text-[var(--vbase-indigo)]">
+            AI CRM
           </button>
           <button onClick={() => scrollTo("pricing")} className="transition-colors hover:text-[var(--vbase-indigo)]">
             Pricing
@@ -146,8 +145,8 @@ function Hero({ signedIn }: { signedIn: boolean }) {
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--vbase-muted)]">
           V-Base keeps contacts, companies, pipeline, tasks and outreach in one fast workspace.
-          Import from a spreadsheet in minutes — bad rows are flagged, good ones are kept — keep data quality
-          high automatically, and never lose a follow-up again.
+          Import from any file in seconds — bad rows are flagged, good ones are kept — keep data quality
+          high automatically with AI scoring, and never lose a follow-up again.
         </p>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <Link
@@ -167,9 +166,9 @@ function Hero({ signedIn }: { signedIn: boolean }) {
         <dl className="mx-auto mt-14 grid max-w-3xl grid-cols-2 gap-6 sm:grid-cols-4">
           {[
             ["40+", "CRM & data tools"],
-            ["10s", "to import 1,000 rows"],
+            ["AI", "lead scoring & insights"],
             ["99.9%", "targeted uptime"],
-            ["No lock-in", "CSV/XLSX export"],
+            ["No lock-in", "CSV / XLSX export"],
           ].map(([value, label]) => (
             <div key={label}>
               <dt className="text-2xl font-bold text-[var(--vbase-slate900)]">{value}</dt>
@@ -281,80 +280,46 @@ function FeatureGrid() {
   );
 }
 
-const TESTIMONIALS = [
+const AI_HIGHLIGHTS = [
   {
-    quote:
-      "We moved 9,000 rows off three spreadsheets in an afternoon. The import flagged 40 duplicates for review instead of creating them — that alone paid for the switch.",
-    name: "Marta Reyes",
-    role: "Head of Sales, Nordwind Recruiting",
-    stars: 5,
+    icon: <IconWandSparkles className="h-5 w-5" />,
+    title: "AI lead scoring",
+    body: "Every contact and company is scored for fit and intent, so the hottest leads rise to the top automatically.",
   },
   {
-    quote:
-      "Stages, tasks and follow-up sequences finally live in the same place. Our response time to new leads went from days to hours.",
-    name: "Tomás Herrera",
-    role: "Founder, Copa Media",
-    stars: 5,
+    icon: <IconMergeIcon className="h-5 w-5" />,
+    title: "Smart dedupe",
+    body: "AI matches records across email, name and company to stop duplicates before they are created.",
   },
   {
-    quote:
-      "The data-quality queue is the feature I didn't know I needed. It tells the team exactly which records to fix next — quality score went from 62% to 91%.",
-    name: "Amaraersen Okafor",
-    role: "RevOps Lead, Sablyon SaaS",
-    stars: 5,
+    icon: <IconGauge className="h-5 w-5" />,
+    title: "Data quality queue",
+    body: "AI points out missing fields and stale records, with a clear list of what to fix next.",
   },
   {
-    quote:
-      "Exports are one click, no support ticket required. That's how a CRM should respect your data.",
-    name: "Piotr Kowalski",
-    role: "Ops Manager, Fabrikat AI",
-    stars: 5,
-  },
-  {
-    quote:
-      "Saved views are how I run our weekly pipeline review the same way, every week. Total time to meeting ready: zero.",
-    name: "Dana Whitfield",
-    role: "Sales Director, Meridian Logistics",
-    stars: 4,
-  },
-  {
-    quote:
-      "Custom fields meant we didn't have to bend to someone else's schema. We model exactly what we sell.",
-    name: "Sanjay Patel",
-    role: "CRM Admin, Orionet Technologies",
-    stars: 5,
+    icon: <IconMailPlus className="h-5 w-5" />,
+    title: "AI outreach",
+    body: "Sequences adapt to replies and engagement, so follow-ups land at the right time.",
   },
 ];
 
-function Testimonials() {
+function AiSection() {
   return (
-    <section id="testimonials" className="bg-[var(--vbase-bg-alt)] px-4 py-20 sm:px-6">
+    <section id="ai" className="bg-[var(--vbase-bg-alt)] px-4 py-20 sm:px-6">
       <SectionHeading
-        eyebrow="Testimonials"
-        title="Teams that stopped fighting their CRM"
-        body="From recruiting agencies to SaaS ops — here is what changes in week one."
+        eyebrow="Premium AI CRM"
+        title="An AI CRM that works while you sell"
+        body="V-Base adds intelligence to every record — scoring, dedupe, quality and outreach — without extra tools."
       />
-      <div className="mx-auto mt-12 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {TESTIMONIALS.map((t) => (
-          <figure key={t.name} className="vbase-card rounded-2xl p-6">
-            <div className="flex gap-0.5 text-[var(--vbase-amber)]">
-              {Array.from({ length: t.stars }).map((_, i) => (
-                <IconStarIcon key={i} className="h-4 w-4 fill-current" />
-              ))}
-            </div>
-            <blockquote className="mt-4 text-sm leading-relaxed text-[var(--vbase-slate700)]">
-              “{t.quote}”
-            </blockquote>
-            <figcaption className="mt-5 flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--vbase-brand-a)] text-xs font-bold text-white">
-                {t.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
-              </span>
-              <span>
-                <span className="block text-sm font-semibold text-[var(--vbase-slate900)]">{t.name}</span>
-                <span className="block text-xs text-[var(--vbase-muted)]">{t.role}</span>
-              </span>
-            </figcaption>
-          </figure>
+      <div className="mx-auto mt-12 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {AI_HIGHLIGHTS.map((h) => (
+          <div key={h.title} className="vbase-card rounded-2xl p-6">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--vbase-indigo)]/10 text-[var(--vbase-indigo)]">
+              {h.icon}
+            </span>
+            <h3 className="mt-4 text-base font-semibold text-[var(--vbase-slate900)]">{h.title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--vbase-muted)]">{h.body}</p>
+          </div>
         ))}
       </div>
     </section>
@@ -722,7 +687,7 @@ export function LandingPage() {
       <main>
         <Hero signedIn={Boolean(user)} />
         <FeatureGrid />
-        <Testimonials />
+        <AiSection />
         <Pricing signedIn={Boolean(user)} />
         <ContactSection />
         <CtaBand signedIn={Boolean(user)} />
