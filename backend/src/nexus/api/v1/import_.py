@@ -475,6 +475,7 @@ async def run_import(
     df = await run_in_threadpool(_load_frame, job)
     job.status = "running"
     job.started_at = _utcnow()
+    job.last_heartbeat = _utcnow()
     job.rows_total = int(df.shape[0])
     job.rows_processed = 0
     job.error_summary = None
@@ -755,6 +756,7 @@ async def run_import(
 
             if (job.rows_processed or 0) % _FLUSH_EVERY == 0:
                 _persist_counters(job, counters)
+                job.last_heartbeat = _utcnow()
                 await session.commit()
 
         job.status = "completed"

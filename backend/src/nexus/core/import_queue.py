@@ -59,6 +59,7 @@ async def process_one(
         # picks the same job while we run it.
         job.status = "running"
         job.started_at = datetime.now(UTC)
+        job.last_heartbeat = datetime.now(UTC)
         await session.commit()
 
     async with factory() as session:
@@ -81,13 +82,13 @@ async def process_one(
 
 
 async def recover_stale(
-    session_factory: Any = None, stale_minutes: int = 30
+    session_factory: Any = None, stale_minutes: int = 5
 ) -> int:
-    """Re-queue imports stuck in ``running`` longer than ``stale_minutes``.
+    """Re-queue imports whose heartbeat is older than ``stale_minutes``.
 
-    A worker that dies mid-run leaves the job ``running`` with its partial
-    counters. This moves such jobs back to ``queued`` so a runner picks them
-    up again; the run loop clears and rebuilds their rows.
+    The import loop refreshes ``last_heartbeat`` on every committed batch, so a
+    legitimately long import keeps it fresh. A worker that dies mid-run stops
+    updating it, and the job is moved back to ``queued`` for a retry.
     """
     from datetime import UTC, datetime, timedelta
 
@@ -100,8 +101,8 @@ async def recover_stale(
             select(ImportJob)
             .where(ImportJob.status == "running")
             .where(
-                (ImportJob.started_at.is_(None))
-                | (ImportJob.started_at < cutoff)
+                (ImportJob.last_heartbeat.is_(None))
+                | (ImportJob.last_heartbeat < cutoff)
             )
         )
         jobs = list((await session.execute(stmt)).scalars().all())
