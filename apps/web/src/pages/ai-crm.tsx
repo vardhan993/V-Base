@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
+import { useAuthStore } from "@/lib/store";
 import { Lead, QualitySummary } from "@/lib/types";
 
 export function AiCrmPage() {
+  const isAdmin = Boolean(useAuthStore((s) => s.user?.is_superuser));
   const [topLeads, setTopLeads] = useState<Lead[]>([]);
   const [quality, setQuality] = useState<QualitySummary | null>(null);
   const [dupCount, setDupCount] = useState<number>(0);
@@ -59,7 +61,7 @@ export function AiCrmPage() {
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-3">
-            <Link to="/crm/scoring" className="vbase-card rounded-2xl p-5 hover:shadow-md">
+            <Link to="/leads" className="vbase-card rounded-2xl p-5 hover:shadow-md">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Top lead score</div>
               <div className="mt-2 text-3xl font-bold text-[var(--vbase-slate900)]">
                 {topLeads[0]?.lead_score ?? 0}
@@ -111,10 +113,12 @@ export function AiCrmPage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
+            {isAdmin && (
             <Link to="/crm/scoring" className="vbase-card rounded-2xl p-5 hover:shadow-md">
               <div className="text-sm font-semibold text-[var(--vbase-slate900)]">Lead Scoring</div>
               <p className="mt-1 text-xs text-[var(--vbase-slate500)]">Configure and run scoring rules.</p>
             </Link>
+            )}
             <Link to="/data-quality" className="vbase-card rounded-2xl p-5 hover:shadow-md">
               <div className="text-sm font-semibold text-[var(--vbase-slate900)]">Data Quality</div>
               <p className="mt-1 text-xs text-[var(--vbase-slate500)]">Fix missing and invalid records.</p>
