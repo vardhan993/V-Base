@@ -61,6 +61,7 @@ const CrmReportsPage = lazy(() => import("@/pages/crm-reports").then((m) => ({ d
 const SegmentsPage = lazy(() => import("@/pages/segments").then((m) => ({ default: m.SegmentsPage })));
 const TeamPage = lazy(() => import("@/pages/team").then((m) => ({ default: m.TeamPage })));
 const LeadScoringPage = lazy(() => import("@/pages/lead-scoring").then((m) => ({ default: m.LeadScoringPage })));
+const AiCrmPage = lazy(() => import("@/pages/ai-crm").then((m) => ({ default: m.AiCrmPage })));
 const AdvancedSearchPage = lazy(() => import("@/pages/search").then((m) => ({ default: m.AdvancedSearchPage })));
 const OpportunityImportPage = lazy(() => import("@/pages/opportunity-import").then((m) => ({ default: m.OpportunityImportPage })));
 const Layout = lazy(() => import("@/components/layout").then((m) => ({ default: m.Layout })));
@@ -214,14 +215,13 @@ function AppShell() {
               <Route path="/crm/reports" element={<CrmReportsPage />} />
               <Route path="/crm/segments" element={<SegmentsPage />} />
               <Route path="/crm/team" element={<TeamPage />} />
-              <Route
-                path="/crm/scoring"
-                element={
-                  <AdminOnly>
-                    <LeadScoringPage />
-                  </AdminOnly>
-                }
-              />
+                            <Route path="/crm/scoring" element={
+                <AdminOnly>
+                  <LeadScoringPage />
+                </AdminOnly>
+              } />
+              <Route path="/ai" element={<AiCrmPage />} />
+
               <Route path="/activities" element={<ActivitiesPage />} />
             </Route>
             <Route

@@ -44,6 +44,7 @@ const GROUPS: {
       { to: "/pipeline", label: "Pipeline", icon: IconColumns3 },
       { to: "/tasks", label: "Follow-ups", icon: IconListChecks },
       { to: "/leads", label: "Leads", icon: IconSparkle },
+      { to: "/ai", label: "AI CRM", icon: IconSparkles },
     ],
   },
   {
