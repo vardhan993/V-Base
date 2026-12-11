@@ -104,6 +104,7 @@ interface JobSummary {
   error_summary: string | null;
   started_at: string | null;
   finished_at: string | null;
+  undone_at: string | null;
   created_at: string | null;
   by_status?: Record<string, number>;
   sheet_names?: string[];
@@ -1415,6 +1416,7 @@ function ResultStep({
   const [loadingErrors, setLoadingErrors] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [undoing, setUndoing] = useState(false);
 
   useEffect(() => {
     api
@@ -1446,6 +1448,20 @@ function ResultStep({
       toast(message, "error");
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const undoImport = async () => {
+    if (!window.confirm("Undo this import? Created records will be deleted and updated fields reverted.")) return;
+    setUndoing(true);
+    try {
+      const summary = await api.post<JobSummary>(`/import/${job.id}/undo`);
+      setDetail({ ...detail, ...summary });
+      toast("Import undone", "success");
+    } catch (e: any) {
+      toast(e?.data?.detail || e?.message || "Could not undo this import", "error");
+    } finally {
+      setUndoing(false);
     }
   };
 
@@ -1520,6 +1536,12 @@ function ResultStep({
             </button>
           ) : null}
           <div className="ml-auto flex items-center gap-2">
+            {job.status !== "undone" && (detail?.undone_at ?? null) === null && (
+              <button onClick={undoImport} disabled={undoing} className="vbase-btn-secondary flex items-center gap-1.5">
+                {undoing ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconRefreshCcw className="h-4 w-4" />}
+                <span>Undo import</span>
+              </button>
+            )}
             <button onClick={onHistory} className="vbase-btn-ghost flex items-center gap-1.5">
               <IconHistory className="h-4 w-4" />
               <span>History</span>

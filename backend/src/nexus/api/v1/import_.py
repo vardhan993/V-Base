@@ -948,6 +948,95 @@ async def import_job_detail(
 
 
 # ---------------------------------------------------------------------------
+# Undo
+# ---------------------------------------------------------------------------
+
+
+@router.post("/import/{job_id}/undo")
+async def undo_import(
+    job_id: int,
+    session: AsyncSession = Depends(get_session),
+    current_user=Depends(get_current_user),
+):
+    """Reverse the records an import created or updated.
+
+    Added/duplicate rows are deleted; updated rows have their changed fields
+    reverted to the values recorded in the import report. Custom-field writes
+    are not reversed. The job is marked undone so this cannot run twice.
+    """
+    job = await _owned_job(session, job_id, current_user.id)
+    if job.undone_at is not None:
+        raise BadRequestError("This import has already been undone")
+    if job.status not in ("completed", "failed"):
+        raise BadRequestError("Only finished imports can be undone")
+
+    rows = list(
+        (await session.execute(
+            select(ImportRow).where(ImportRow.import_job_id == job.id)
+        )).scalars().all()
+    )
+
+    # Revert updated rows first, so deleted records do not leave dangling refs.
+    for row in rows:
+        if row.status != "updated":
+            continue
+        target: Any = None
+        entity = row.suggested_entity
+        if row.target_contact_id:
+            target = await session.get(Contact, row.target_contact_id)
+            entity = "contact"
+        elif row.target_company_id:
+            target = await session.get(Company, row.target_company_id)
+            entity = "company"
+        if target is None:
+            continue
+        for field, change in (row.update_preview or {}).items():
+            if isinstance(change, dict) and "from" in change:
+                setattr(target, field, change["from"])
+        try:
+            target.data_quality_score = (
+                _contact_quality(target) if entity == "contact" else _company_quality(target)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # Collect created records, then delete contacts before companies.
+    contact_ids = [r.target_contact_id for r in rows if r.status in ("added", "duplicate") and r.target_contact_id]
+    company_ids = [r.target_company_id for r in rows if r.status in ("added", "duplicate") and r.target_company_id]
+
+    for cid in contact_ids:
+        contact = await session.get(Contact, cid)
+        if contact is None:
+            continue
+        async with session.begin_nested():
+            await session.delete(contact)
+            await session.flush()
+
+    for cid in company_ids:
+        company = await session.get(Company, cid)
+        if company is None:
+            continue
+        # Skip companies that still have contacts attached.
+        has_contacts = (
+            await session.execute(
+                select(func.count(Contact.id)).where(Contact.company_id == cid)
+            )
+        ).scalar() or 0
+        if has_contacts:
+            continue
+        async with session.begin_nested():
+            await session.delete(company)
+            await session.flush()
+
+    job.undone_at = _utcnow()
+    job.status = "undone"
+    job.error_summary = "Undone by user"
+    await session.commit()
+    await session.refresh(job)
+    return _job_summary(job)
+
+
+# ---------------------------------------------------------------------------
 # Error report
 # ---------------------------------------------------------------------------
 
