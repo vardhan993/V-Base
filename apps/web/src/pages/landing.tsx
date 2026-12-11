@@ -134,19 +134,19 @@ function Hero({ signedIn }: { signedIn: boolean }) {
       />
       <div className="relative mx-auto max-w-4xl text-center">
         <p className="mx-auto w-fit rounded-full border border-[var(--vbase-border)] bg-[var(--vbase-muted-bg)] px-3 py-1 text-xs font-semibold text-[var(--vbase-muted)]">
-          The CRM outgrew spreadsheets — not teams
+          Premium AI CRM for modern teams
         </p>
         <h1 className="mt-6 text-4xl font-black leading-tight text-[var(--vbase-slate900)] sm:text-6xl">
           All your customers.
           <br />
           <span className="bg-gradient-to-r from-[var(--vbase-brand-a)] to-[var(--vbase-brand-b)] bg-clip-text text-transparent">
-            One clean CRM.
+            One intelligent CRM.
           </span>
         </h1>
         <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--vbase-muted)]">
-          V-Base keeps contacts, companies, pipeline, tasks and outreach in one fast workspace.
-          Import from any file in seconds — bad rows are flagged, good ones are kept — keep data quality
-          high automatically with AI scoring, and never lose a follow-up again.
+          V-Base brings contacts, companies, pipeline, tasks and outreach into one AI-powered workspace.
+          Score leads, detect duplicates and keep data quality high automatically — so your team never
+          misses a follow-up.
         </p>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
           <Link
