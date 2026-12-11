@@ -59,6 +59,11 @@ Thumbs.db
 
 # Agent/client scratch: preview logs and the local project id.
 .freebuff/
+.d/
+.d.freebuff/
+
+# Ad-hoc verification scripts dropped into the web app.
+apps/web/tmp-*.mjs
 
 # Cloudflare Wrangler build cache for the Sites deployment.
 apps/web/.wrangler/
