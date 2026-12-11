@@ -449,7 +449,7 @@ function LeadRow({
             <Link
               to={`/leads/${lead.id}`}
               title={name}
-              className="block max-w-[200px] truncate break-all font-medium text-[var(--vbase-slate900)] hover:text-[var(--vbase-indigo)]"
+              className="block max-w-[200px] truncate font-medium text-[var(--vbase-slate900)] hover:text-[var(--vbase-indigo)]"
             >
               {name}
             </Link>
@@ -472,7 +472,7 @@ function LeadRow({
         </div>
       </td>
       <td className="px-3 py-3">
-        <span className="block max-w-[180px] truncate break-all text-sm text-[var(--vbase-slate700)]" title={lead.company_name || undefined}>
+        <span className="block max-w-[180px] truncate text-sm text-[var(--vbase-slate700)]" title={lead.company_name || undefined}>
           {lead.company_name || <span className="text-[var(--vbase-slate400)]">—</span>}
         </span>
       </td>

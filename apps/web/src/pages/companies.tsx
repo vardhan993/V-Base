@@ -323,7 +323,7 @@ function CompanyRow({
               <Link
                 to={`/companies/${company.id}`}
                 title={company.name}
-                className="group/row block max-w-[220px] truncate break-all font-medium text-[var(--vbase-slate900)] transition-colors hover:text-[var(--vbase-indigo)]"
+                className="group/row block max-w-[220px] truncate font-medium text-[var(--vbase-slate900)] transition-colors hover:text-[var(--vbase-indigo)]"
               >
                 {company.name}
               </Link>

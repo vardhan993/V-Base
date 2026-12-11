@@ -307,7 +307,7 @@ export function CrmOpportunitiesPage() {
               {rows.map((deal) => (
                 <tr key={deal.id} className="hover:bg-[var(--vbase-bg-alt)]/60">
                   <td className="px-3 py-2">
-                    <Link className="block break-all font-medium text-[var(--vbase-indigo)] hover:underline" to={`/crm/opportunities/${deal.id}`}>{deal.name}</Link>
+                    <Link className="block font-medium text-[var(--vbase-indigo)] hover:underline" to={`/crm/opportunities/${deal.id}`}>{deal.name}</Link>
                   </td>
                   <td className="px-3 py-2 break-all text-[var(--vbase-slate600)]">{deal.account_name || "—"}</td>
                   <td className="px-3 py-2">{deal.stage_name}</td>

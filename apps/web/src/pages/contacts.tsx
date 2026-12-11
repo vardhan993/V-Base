@@ -299,7 +299,7 @@ function ContactRow({
             <Link
               to={`/contacts/${contact.id}`}
               title={name}
-              className="group/row block max-w-[220px] truncate break-all font-medium text-[var(--vbase-slate900)] transition-colors hover:text-[var(--vbase-indigo)]"
+              className="group/row block max-w-[220px] truncate font-medium text-[var(--vbase-slate900)] transition-colors hover:text-[var(--vbase-indigo)]"
             >
               {name}
             </Link>
@@ -400,7 +400,7 @@ function CompanyChip({ name }: { name: string | null }) {
       }`}
     >
       <IconBuilding2 className="h-3.5 w-3.5 flex-shrink-0" />
-                <span className="block truncate break-all">{name || "No company"}</span>
+                <span className="block truncate">{name || "No company"}</span>
     </span>
   );
 }
