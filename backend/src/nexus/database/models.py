@@ -362,6 +362,7 @@ class Company(SearchableMixin, Base):
         _trgm_index("ix_companies_domain_trgm", "domain", "companies"),
         Index("ix_companies_updated", "updated_at"),
         Index("ix_companies_archived_updated", "is_archived", "updated_at"),
+        Index("ix_companies_domain_lower", text("lower(domain)")),
     )
 
     creator = relationship("User", foreign_keys=[created_by_id], backref="companies_created")
@@ -451,6 +452,7 @@ class Contact(SearchableMixin, Base):
         Index("ix_contacts_updated", "updated_at"),
         Index("ix_contacts_archived_updated", "is_archived", "updated_at"),
         Index("ix_contacts_company_name", "company_name"),
+        Index("ix_contacts_email_lower", text("lower(email)")),
     )
 
     company: Mapped[Company | None] = relationship("Company", back_populates="contacts", lazy="selectin")
