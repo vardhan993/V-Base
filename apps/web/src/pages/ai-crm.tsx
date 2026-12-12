@@ -122,6 +122,10 @@ export function AiCrmPage() {
 
   const hotLeads = topLeads.filter((l) => l.lead_score >= 80);
   const staleLeads = topLeads.filter((l) => l.lead_score >= 50 && l.engagement_score === 0);
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recentlyRescored = topLeads.filter(
+    (l) => l.score_updated_at && new Date(l.score_updated_at).getTime() >= weekAgo
+  );
 
   const markOutcome = async (id: number, outcome: "won" | "lost") => {
     try {
@@ -372,6 +376,23 @@ export function AiCrmPage() {
                         <li key={l.id} className="flex items-center justify-between">
                           <span>{l.full_name || l.company_name || "Unnamed lead"}</span>
                           <span className="font-semibold text-[var(--vbase-indigo)]">{l.lead_score}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-[var(--vbase-muted)]">Score changed this week</div>
+                  {recentlyRescored.length === 0 ? (
+                    <p className="mt-1 text-sm text-[var(--vbase-slate500)]">No score changes this week.</p>
+                  ) : (
+                    <ul className="mt-1 space-y-1 text-sm">
+                      {recentlyRescored.slice(0, 6).map((l) => (
+                        <li key={l.id} className="flex items-center justify-between">
+                          <span>{l.full_name || l.company_name || "Unnamed lead"}</span>
+                          <span className="text-[var(--vbase-slate500)]">
+                            {l.lead_score} · {new Date(l.score_updated_at!).toLocaleDateString()}
+                          </span>
                         </li>
                       ))}
                     </ul>

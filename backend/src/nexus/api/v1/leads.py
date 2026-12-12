@@ -13,7 +13,7 @@ import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -341,15 +341,19 @@ async def lead_score_trends(
     session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)
 ):
     """Monthly cohort averages for lead score and data quality."""
+    # ``literal_column`` keeps the interval a SQL literal: passing "month" as a
+    # bind parameter makes PostgreSQL group by a different expression than the
+    # one it selects, which is a GroupingError.
+    period = func.date_trunc(literal_column("'month'"), Lead.created_at)
     stmt = (
         select(
-            func.date_trunc("month", Lead.created_at).label("period"),
+            period.label("period"),
             func.count(Lead.id).label("count"),
             func.coalesce(func.avg(Lead.lead_score), 0).label("avg_score"),
             func.coalesce(func.avg(Lead.data_quality_score), 0).label("avg_quality"),
         )
-        .group_by(func.date_trunc("month", Lead.created_at))
-        .order_by(func.date_trunc("month", Lead.created_at).desc())
+        .group_by(period)
+        .order_by(period.desc())
         .limit(12)
     )
     rows = (await session.execute(stmt)).all()

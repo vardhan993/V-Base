@@ -481,3 +481,51 @@ def test_global_search_includes_leads(auth_client):
 
     all_results = auth_client.get("/api/v1/search/global", params={"q": token})
     assert all_results.json()["total"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# AI CRM dashboard endpoints
+# ---------------------------------------------------------------------------
+
+
+def test_trends_return_monthly_score_and_quality(auth_client):
+    _create_lead(auth_client)
+
+    response = auth_client.get("/api/v1/leads/trends")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert isinstance(rows, list)
+    assert rows
+    first = rows[0]
+    assert first["period"]
+    assert first["count"] >= 1
+    assert 0 <= first["avg_score"] <= 100
+    assert 0 <= first["avg_quality"] <= 100
+
+
+def test_outcome_updates_lead_status_and_activity(auth_client):
+    lead = _create_lead(auth_client)
+
+    won = auth_client.post(f"/api/v1/leads/{lead['id']}/outcome", json={"outcome": "won"})
+    assert won.status_code == 200, won.text
+    assert won.json()["lead_status"] == "Qualified"
+
+    lost = auth_client.post(
+        f"/api/v1/leads/{lead['id']}/outcome",
+        json={"outcome": "lost", "reason": "No budget"},
+    )
+    assert lost.status_code == 200, lost.text
+    assert lost.json()["lead_status"] == "Disqualified"
+    assert lost.json()["disqualified_reason"] == "No budget"
+
+    actions = {
+        row["action"]
+        for row in run_sql(
+            "SELECT action FROM activity_logs WHERE entity_type = 'leads' AND entity_id = :lid",
+            {"lid": lead["id"]},
+        )
+    }
+    assert "lead_outcome" in actions
+
+    bad = auth_client.post(f"/api/v1/leads/{lead['id']}/outcome", json={"outcome": "maybe"})
+    assert bad.status_code == 400
