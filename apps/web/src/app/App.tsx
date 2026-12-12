@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { Sidebar } from "@/components/sidebar";
 import { Topbar } from "@/components/topbar";
 import { CommandPalette } from "@/components/command-palette";
+import { MobileNav } from "@/components/mobile-nav";
 import { ToastStack } from "@/components/toast-stack";
 import { Toaster } from "@/components/ui/toaster";
 import { Loader2 } from "lucide-react";
@@ -150,7 +151,9 @@ function AppShell() {
         }`}
       >
         {!isPublicRoute && <Topbar />}
-        <main className="min-w-0 flex-1 overflow-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6">
+        {/* Phones reserve room for the bottom tab bar so the last card is
+            never hidden behind it. */}
+        <main className="min-w-0 flex-1 overflow-auto p-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:p-6 md:pb-6">
           <Routes>
             {/* Public: marketing landing + legal pages. */}
             <Route path="/" element={<PublicPage fallback={<LoadingScreen />}><LandingPage /></PublicPage>} />
@@ -259,6 +262,7 @@ function AppShell() {
           </Routes>
         </main>
       </div>
+      {!isPublicRoute && <MobileNav />}
       {!isPublicRoute && <CommandPalette />}
       {!isPublicRoute && <ToastStack />}
       <Toaster />

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import pandas as pd
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
@@ -822,7 +822,6 @@ async def run_import(
 @router.post("/import/queue/{job_id}", status_code=status.HTTP_202_ACCEPTED)
 async def queue_import(
     job_id: int,
-    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     current_user=Depends(get_current_user),
 ):
@@ -852,9 +851,10 @@ async def queue_import(
         metadata={"strategy": job.strategy, "update_mode": job.update_mode},
     )
     await session.commit()
-    # Kick the job off immediately in the background instead of waiting for the
-    # poll loop, so large imports start at once and finish in one pass.
-    background_tasks.add_task(_run_queued_job, job.id)
+    # The in-process import loop (IMPORT_POLL_ENABLED, every 2s by default) or a
+    # separate worker claims this job. It is deliberately not started inside
+    # this request: the caller gets 202 while the job is still ``queued``, which
+    # is the contract the history and progress endpoints show.
     return {
         "job_id": job.id,
         "status": job.status,
@@ -878,13 +878,6 @@ async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str,
         raise ImportError("The import owner no longer exists")
     with organization_scope(owner.organization_id):
         return await run_import(job.id, False, session=session, current_user=owner)
-
-
-async def _run_queued_job(job_id: int) -> None:
-    """Run a queued import in the background as soon as it is queued."""
-    from nexus.core.import_queue import process_one
-
-    await process_one(job_id=job_id)
 
 
 @router.get("/import/progress/{job_id}")

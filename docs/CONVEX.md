@@ -1,0 +1,57 @@
+# Moving the V-Base backend to Convex
+
+The app currently runs on FastAPI + PostgreSQL. Convex is a good fit for the
+mobile-first goal: realtime queries, no server to cold-start (Render free
+instances sleep), and typed functions the React app can call directly.
+
+The cut-over is staged because the existing backend is large: 37 routers,
+import engine, auth, sessions, CSRF, roles and 387 tests. Replacing it in one
+step would take the live product down.
+
+## Stage 1 — foundation (needs a Convex account)
+
+1. Create a project at <https://dashboard.convex.dev> (free tier).
+2. In `apps/web`:
+
+   ```bash
+   npm install convex
+   npx convex dev          # writes VITE_CONVEX_URL and generates convex/_generated
+   ```
+
+3. Add the schema and functions under `apps/web/convex/`:
+   - `schema.ts` — `users`, `companies`, `contacts`, `leads`, `activities`,
+     `notes`, `tasks`, `importJobs` with the same fields the API returns today.
+   - `leads.ts` — list, get, create, update, outcome, plus `trends`.
+   - `contacts.ts`, `companies.ts` — list/search/create/update.
+   - `ai.ts` — score breakdown and next action, ported from
+     `backend/src/nexus/core/lead_scoring.py`.
+   - `imports.ts` — an action that parses CSV/XLSX and writes rows in batches.
+
+4. Add auth with [Convex Auth](https://labs.convex.dev/auth) (password or
+   Google). Session cookies replace the FastAPI session + CSRF pair.
+
+5. Set `VITE_CONVEX_URL` in the frontend build. `apps/web/src/lib/api.ts` is
+   the single place that talks to the API, so a `convex` client module can sit
+   beside it and pages can switch one at a time.
+
+## Stage 2 — migrate reads
+
+Point the AI CRM, leads, contacts and companies pages at Convex queries. The
+REST API keeps serving every other page, so nothing breaks mid-migration.
+
+## Stage 3 — migrate writes and imports
+
+Move creates, updates, outcomes and the import wizard to Convex mutations and
+actions. Copy existing rows with a one-off script that reads
+`/api/v1/exports` and calls a Convex import mutation.
+
+## Stage 4 — retire FastAPI
+
+Delete `render.yaml`, the Render service and the keep-alive workflow. Keep the
+PostgreSQL dump as the archive.
+
+## What is needed from you
+
+A Convex account (the project is created in your name) and one browser login.
+After that the schema, functions and the first migrated screen can be built and
+deployed in the same session.

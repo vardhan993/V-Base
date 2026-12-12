@@ -188,10 +188,11 @@ export function AiCrmPage() {
         </p>
       </div>
 
-      <div className="vbase-card rounded-2xl p-4">
-        <div className="flex flex-wrap gap-3">
+      <div className="vbase-card rounded-2xl p-3 sm:p-4">
+        {/* One control per row on a phone, in a line on a tablet or desktop. */}
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:gap-3">
           <select
-            className="vbase-input"
+            className="vbase-input w-full sm:w-auto"
             value={filters.lifecycle_stage}
             onChange={(e) => setFilters((f) => ({ ...f, lifecycle_stage: e.target.value }))}
           >
@@ -203,7 +204,7 @@ export function AiCrmPage() {
             ))}
           </select>
           <select
-            className="vbase-input"
+            className="vbase-input w-full sm:w-auto"
             value={filters.lead_status}
             onChange={(e) => setFilters((f) => ({ ...f, lead_status: e.target.value }))}
           >
@@ -215,14 +216,15 @@ export function AiCrmPage() {
             ))}
           </select>
           <input
-            className="vbase-input"
+            className="vbase-input w-full sm:w-auto"
+            inputMode="numeric"
             placeholder="Minimum score"
             value={filters.min_score}
             onChange={(e) => setFilters((f) => ({ ...f, min_score: e.target.value }))}
           />
           {isAdmin && (
             <select
-              className="vbase-input"
+              className="vbase-input w-full sm:w-auto"
               value={filters.owner_id}
               onChange={(e) => setFilters((f) => ({ ...f, owner_id: e.target.value }))}
             >
@@ -241,33 +243,33 @@ export function AiCrmPage() {
         <div className="flex h-48 items-center justify-center text-sm text-[var(--vbase-slate500)]">Loading…</div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-3">
-            <Link to="/leads" className="vbase-card rounded-2xl p-5 hover:shadow-md">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+            <Link to="/leads" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Top lead score</div>
-              <div className="mt-2 text-3xl font-bold text-[var(--vbase-slate900)]">
+              <div className="mt-2 text-2xl font-bold text-[var(--vbase-slate900)] sm:text-3xl">
                 {topLeads[0]?.lead_score ?? 0}
               </div>
               <div className="mt-1 text-sm text-[var(--vbase-slate500)]">
                 {topLeads[0]?.full_name || topLeads[0]?.company_name || "No leads yet"}
               </div>
             </Link>
-            <Link to="/data-quality" className="vbase-card rounded-2xl p-5 hover:shadow-md">
+            <Link to="/data-quality" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Data quality</div>
-              <div className="mt-2 text-3xl font-bold text-[var(--vbase-slate900)]">{overallQuality}%</div>
+              <div className="mt-2 text-2xl font-bold text-[var(--vbase-slate900)] sm:text-3xl">{overallQuality}%</div>
               <div className="mt-1 text-sm text-[var(--vbase-slate500)]">
                 {quality?.contacts.total ?? 0} contacts scored
               </div>
             </Link>
-            <Link to="/duplicates" className="vbase-card rounded-2xl p-5 hover:shadow-md">
+            <Link to="/duplicates" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Pending duplicates</div>
-              <div className="mt-2 text-3xl font-bold text-[var(--vbase-slate900)]">{dupCount}</div>
+              <div className="mt-2 text-2xl font-bold text-[var(--vbase-slate900)] sm:text-3xl">{dupCount}</div>
               <div className="mt-1 text-sm text-[var(--vbase-slate500)]">Records to review</div>
             </Link>
           </div>
 
           {isAdmin && (
-            <div className="grid gap-4 md:grid-cols-3">
-              <Link to="/crm/scoring" className="vbase-card rounded-2xl p-5 hover:shadow-md">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+              <Link to="/crm/scoring" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
                 <div className="text-sm font-semibold text-[var(--vbase-slate900)]">Lead Scoring</div>
                 <p className="mt-1 text-xs text-[var(--vbase-slate500)]">Configure and run scoring rules.</p>
               </Link>
@@ -519,22 +521,22 @@ export function AiCrmPage() {
             {trends.length === 0 ? (
               <p className="mt-3 text-sm text-[var(--vbase-slate500)]">No trend data yet.</p>
             ) : (
-              <div className="mt-3 space-y-2">
+              <div className="mt-3 space-y-3">
                 {trends.map((t) => (
-                  <div key={t.period} className="flex items-center gap-3 text-sm">
-                    <div className="w-20 shrink-0 text-xs text-[var(--vbase-slate500)]">
-                      {t.period ? new Date(t.period).toLocaleDateString(undefined, { month: "short", year: "2-digit" }) : "—"}
+                  <div key={t.period} className="text-sm">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--vbase-slate500)]">
+                      <span className="font-medium text-[var(--vbase-slate700)]">
+                        {t.period ? new Date(t.period).toLocaleDateString(undefined, { month: "short", year: "2-digit" }) : "—"}
+                      </span>
+                      <span>
+                        {t.avg_score} score · {t.avg_quality}% quality · {t.count} leads
+                      </span>
                     </div>
-                    <div className="flex-1">
-                      <div className="h-2 rounded bg-[var(--vbase-indigo)]/20">
-                        <div
-                          className="h-2 rounded bg-[var(--vbase-indigo)]"
-                          style={{ width: `${Math.max(4, (t.avg_score / maxTrend) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="w-24 shrink-0 text-right text-xs text-[var(--vbase-slate500)]">
-                      {t.avg_score} score · {t.avg_quality}% quality · {t.count} leads
+                    <div className="mt-1 h-2 rounded bg-[var(--vbase-indigo)]/20">
+                      <div
+                        className="h-2 rounded bg-[var(--vbase-indigo)]"
+                        style={{ width: `${Math.max(4, (t.avg_score / maxTrend) * 100)}%` }}
+                      />
                     </div>
                   </div>
                 ))}
