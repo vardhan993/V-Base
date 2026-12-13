@@ -614,11 +614,11 @@ function DistributionCard({ title, subtitle, data, keyName, color, footnote }: {
 }
 
 function IndustryCard({ data }: { data: any }) {
-  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.items} keyName="industry" color="var(--vbase-indigo)" footnote={missingValueNote(data, "companies", "industry")} />;
+  return <DistributionCard title="Companies by industry" subtitle={topValuesLabel(data, "industries", 6) ?? "Top industries in your base"} data={data?.items} keyName="industry" color="var(--vbase-indigo)" footnote={missingValueNote(data, "companies", "industry")} />;
 }
 
 function DepartmentCard({ data }: { data: any }) {
-  return <DistributionCard title="Contacts by department" subtitle="Where your contacts sit" data={data?.items} keyName="department" color="var(--vbase-cyan)" footnote={missingValueNote(data, "contacts", "department")} />;
+  return <DistributionCard title="Contacts by department" subtitle={topValuesLabel(data, "departments", 6) ?? "Where your contacts sit"} data={data?.items} keyName="department" color="var(--vbase-cyan)" footnote={missingValueNote(data, "contacts", "department")} />;
 }
 
 function LocationCard({ data }: { data: any }) {

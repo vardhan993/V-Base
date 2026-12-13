@@ -99,7 +99,7 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Companies by industry" subtitle="Top industries" footer={missingValueNote(byIndustry, "companies", "industry")}>
+        <ChartPanel title="Companies by industry" subtitle={topValuesLabel(byIndustry, "industries", 8) ?? "Top industries"} footer={missingValueNote(byIndustry, "companies", "industry")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={(byIndustry?.items || []).slice(0, 8)} layout="vertical">
@@ -113,7 +113,7 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Contacts by department" subtitle="Top departments" footer={missingValueNote(byDept, "contacts", "department")}>
+        <ChartPanel title="Contacts by department" subtitle={topValuesLabel(byDept, "departments", 8) ?? "Top departments"} footer={missingValueNote(byDept, "contacts", "department")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={(byDept?.items || []).slice(0, 8)} layout="vertical">
@@ -141,7 +141,7 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Companies by size" subtitle="Company size distribution" footer={missingValueNote(bySize, "companies", "size")}>
+        <ChartPanel title="Companies by size" subtitle={topValuesLabel(bySize, "sizes", 8) ?? "Company size distribution"} footer={missingValueNote(bySize, "companies", "size")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={(bySize?.items || []).slice(0, 8)}>
