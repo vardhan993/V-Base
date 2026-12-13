@@ -33,9 +33,9 @@ export function toInt(value: string | null | undefined, fallback: number | null 
  * every value is drawn, so the plain subtitle stays.
  */
 export function topValuesLabel(
-  data?: { distinct?: number } | null,
-  plural = "values",
-  shown = 8,
+  data: { distinct?: number } | null | undefined,
+  plural: string,
+  shown: number,
 ): string | undefined {
   const distinct = data?.distinct ?? 0;
   if (distinct <= shown) return undefined;
@@ -43,9 +43,9 @@ export function topValuesLabel(
 }
 
 export function missingValueNote(
-  data?: { unset?: number; total?: number } | null,
-  plural = "companies",
-  field = "industry",
+  data: { unset?: number; total?: number } | null | undefined,
+  plural: string,
+  field: string,
 ): string | undefined {
   const unset = data?.unset ?? 0;
   const total = data?.total ?? 0;

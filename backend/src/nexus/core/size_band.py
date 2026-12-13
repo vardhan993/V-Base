@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-#: Upper bound of each bucket, largest first match wins. Anything above the last
-#: ceiling lands in "1000+".
-SIZE_BANDS: tuple[tuple[int, str], ...] = (
+#: Upper bound of each bucket, first match wins. Anything above the last ceiling
+#: lands in "1000+".
+_BANDS: tuple[tuple[int, str], ...] = (
     (10, "1-10"),
     (50, "11-50"),
     (200, "51-200"),
@@ -17,7 +17,7 @@ def size_band(employees: int | None) -> str | None:
     """Return the bucket for this headcount, or None when it cannot be known."""
     if employees is None or employees <= 0:
         return None
-    for ceiling, label in SIZE_BANDS:
+    for ceiling, label in _BANDS:
         if employees <= ceiling:
             return label
     return "1000+"

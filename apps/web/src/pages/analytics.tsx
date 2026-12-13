@@ -11,7 +11,6 @@ export function AnalyticsPage() {
   const [bySize, setBySize] = useState<any>(null);
   const [byDept, setByDept] = useState<any>(null);
   const [bySeniority, setBySeniority] = useState<any>(null);
-  const [, setByCountry] = useState<any>(null);
   const [byCity, setByCity] = useState<any>(null);
   const [emailCov, setEmailCov] = useState<any>(null);
   const [phoneCov, setPhoneCov] = useState<any>(null);
@@ -23,15 +22,12 @@ export function AnalyticsPage() {
     let cancelled = false;
     const load = async () => {
       try {
-        const [
-          g, ind, sz, dep, sen, country, city, ec, pc, lc, ver
-        ] = await Promise.all([
+        const [g, ind, sz, dep, sen, city, ec, pc, lc, ver] = await Promise.all([
           api.get<any>("/analytics/growth?days=90"),
           api.get<any>("/analytics/companies-by-industry"),
           api.get<any>("/analytics/companies-by-size"),
           api.get<any>("/analytics/contacts-by-department"),
           api.get<any>("/analytics/contacts-by-seniority"),
-          api.get<any>("/analytics/contacts-by-country"),
           api.get<any>("/analytics/contacts-by-city"),
           api.get<any>("/analytics/email-coverage"),
           api.get<any>("/analytics/phone-coverage"),
@@ -44,7 +40,6 @@ export function AnalyticsPage() {
           setBySize(sz);
           setByDept(dep);
           setBySeniority(sen);
-          setByCountry(country);
           setByCity(city);
           setEmailCov(ec);
           setPhoneCov(pc);

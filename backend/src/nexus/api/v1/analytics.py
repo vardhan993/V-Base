@@ -143,19 +143,21 @@ async def _distribution(session: AsyncSession, model, column, key: str) -> dict:
             .limit(DISTRIBUTION_LIMIT)
         )
     ).fetchall()
-    total = (await session.execute(select(func.count(model.id)).where(active))).scalar() or 0
-    unset = (
-        await session.execute(select(func.count(model.id)).where(active, blank))
-    ).scalar() or 0
-    distinct_values = (
-        await session.execute(select(func.count(distinct(column))).where(active, ~blank))
-    ).scalar() or 0
+    total, unset, distinct_values = (
+        await session.execute(
+            select(
+                func.count(model.id),
+                func.count(model.id).filter(blank),
+                func.count(distinct(column)).filter(~blank),
+            ).where(active)
+        )
+    ).one()
 
     return {
         "items": [{key: value, "count": count} for value, count in rows],
-        "total": int(total),
-        "unset": int(unset),
-        "distinct": int(distinct_values),
+        "total": total,
+        "unset": unset,
+        "distinct": distinct_values,
     }
 
 
