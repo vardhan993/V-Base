@@ -26,6 +26,22 @@ export function toInt(value: string | null | undefined, fallback: number | null 
  * dashboard and the Analytics page call this, so they cannot say different
  * numbers.
  */
+/**
+ * Subtitle for a chart that draws only the first few of many values.
+ *
+ * "Top cities" does not say that 2,790 more exist. Returns undefined when
+ * every value is drawn, so the plain subtitle stays.
+ */
+export function topValuesLabel(
+  data?: { distinct?: number } | null,
+  plural = "values",
+  shown = 8,
+): string | undefined {
+  const distinct = data?.distinct ?? 0;
+  if (distinct <= shown) return undefined;
+  return `Top ${shown} of ${distinct.toLocaleString()} ${plural}`;
+}
+
 export function missingValueNote(
   data?: { unset?: number; total?: number } | null,
   plural = "companies",

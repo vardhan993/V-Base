@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
 import { IconMail, IconPhone, IconLink } from "@/lib/icons";
 import { api } from "@/lib/api";
-import { missingValueNote } from "@/lib/utils";
+import { missingValueNote, topValuesLabel } from "@/lib/utils";
 
 
 export function AnalyticsPage() {
@@ -132,7 +132,7 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Contacts by city" subtitle="Top cities" footer={missingValueNote(byCity, "contacts", "city")}>
+        <ChartPanel title="Contacts by city" subtitle={topValuesLabel(byCity, "cities", 8) ?? "Top cities"} footer={missingValueNote(byCity, "contacts", "city")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={(byCity?.items || []).slice(0, 8)}>

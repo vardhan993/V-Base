@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
-import { missingValueNote } from "@/lib/utils";
+import { missingValueNote, topValuesLabel } from "@/lib/utils";
 import {
   IconBuilding2,
   IconUsers,
@@ -624,7 +624,7 @@ function DepartmentCard({ data }: { data: any }) {
 }
 
 function LocationCard({ data }: { data: any }) {
-  return <DistributionCard title="Contacts by location" subtitle="Top cities across contacts" data={data?.items} keyName="city" fallback="City" color="var(--vbase-amber)" footnote={missingValueNote(data, "contacts", "city")} />;
+  return <DistributionCard title="Contacts by location" subtitle={topValuesLabel(data, "cities", 6) ?? "Top cities across contacts"} data={data?.items} keyName="city" fallback="City" color="var(--vbase-amber)" footnote={missingValueNote(data, "contacts", "city")} />;
 }
 
 function RecentActivityCard({ data }: { data: any }) {
