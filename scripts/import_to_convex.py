@@ -6,8 +6,9 @@ Run it from the repo root:
     .venv/Scripts/python.exe scripts/import_to_convex.py
 
 The database URL is read from `backend/.env` (`DATABASE_URL`) unless
-`DATABASE_URL` is already set in the environment. The Convex deployment and its
-access key come from `CONVEX_URL` and `VBASE_CONVEX_ACCESS_KEY`.
+`DATABASE_URL` is already set in the environment. The Convex deployment comes
+from `CONVEX_URL`. The script signs its own Convex token with
+`CONVEX_AUTH_SECRET`, the same secret the API uses, so no access key is needed.
 
 The rows are upserted by `legacyId`, so running the script twice updates the
 same rows instead of making copies. Only active (not archived) rows are copied,
@@ -30,6 +31,10 @@ from pathlib import Path
 import asyncpg
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend" / "src"))
+
+from nexus.core.convex_token import issue_convex_token  # noqa: E402
+
 ENV_FILE = ROOT / "backend" / ".env"
 BATCH_SIZE = 25
 WORKERS = 4
@@ -73,7 +78,7 @@ def to_ms(value: object) -> int | None:
         return None
     if isinstance(value, datetime.datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=datetime.timezone.utc)
+            value = value.replace(tzinfo=datetime.UTC)
         return int(value.timestamp() * 1000)
     return None
 
@@ -114,7 +119,7 @@ def call_convex(url: str, path: str, args: dict[str, object]) -> dict[str, objec
 
 def upsert(
     url: str,
-    key: str,
+    token: str,
     path: str,
     rows: list[dict[str, object]],
     dry_run: bool,
@@ -130,14 +135,14 @@ def upsert(
         return mapping
 
     def send(chunk: list[dict[str, object]]) -> dict[str, object]:
-        return call_convex(url, path, {"accessKey": key, "rows": chunk})
+        return call_convex(url, path, {"token": token, "rows": chunk})
 
     done = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         for result in pool.map(send, batches):
             done += 1
-            total_created += result["created"]
-            total_updated += result["updated"]
+            total_created += int(result["created"])
+            total_updated += int(result["updated"])
             for item in result["ids"]:
                 if item.get("legacyId") is not None:
                     mapping[int(item["legacyId"])] = item["id"]
@@ -147,8 +152,7 @@ def upsert(
                     f"(new {total_created}, updated {total_updated})",
                     flush=True,
                 )
-    if not dry_run:
-        print(f"  {label}: done — {total_created} new, {total_updated} updated")
+    print(f"  {label}: done — {total_created} new, {total_updated} updated")
     return mapping
 
 
@@ -299,18 +303,25 @@ def lead_rows(
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Copy V-Base Postgres data into Convex.")
     parser.add_argument("--url", default=os.environ.get("CONVEX_URL", DEFAULT_CONVEX_URL))
-    parser.add_argument("--key", default=os.environ.get("VBASE_CONVEX_ACCESS_KEY", ""))
     parser.add_argument("--dry-run", action="store_true", help="read Postgres, send nothing")
     args = parser.parse_args()
 
-    if not args.key and not args.dry_run:
-        sys.exit("Set VBASE_CONVEX_ACCESS_KEY (or pass --key) to write to Convex.")
-
+    dsn = database_dsn()
     url = args.url.rstrip("/")
-    print(f"Database: {database_dsn().split('@')[-1]}")
+    token = ""
+    if not args.dry_run:
+        secret = os.environ.get("CONVEX_AUTH_SECRET") or read_env_file(ENV_FILE).get(
+            "CONVEX_AUTH_SECRET", ""
+        )
+        if len(secret) < 32:
+            sys.exit("Set CONVEX_AUTH_SECRET (32+ characters) to sign the Convex token.")
+        os.environ["CONVEX_AUTH_SECRET"] = secret
+        # A copy can take longer than the 5 minutes a normal token lasts.
+        token = issue_convex_token(user_id=0, ttl=3600)
+
+    print(f"Database: {dsn.split('@')[-1]}")
     print(f"Convex:   {url}")
 
-    dsn = database_dsn()
     conn = await asyncpg.connect(dsn, **asyncpg_kwargs(dsn))
     try:
         companies = await fetch(conn, COMPANY_SQL)
@@ -322,21 +333,21 @@ async def main() -> None:
     print(f"Postgres rows: {len(companies)} companies, {len(contacts)} contacts, {len(leads)} leads")
 
     company_map = upsert(
-        url, args.key, "companies:upsertMany", company_rows(companies), args.dry_run, "companies"
+        url, token, "companies:upsertMany", company_rows(companies), args.dry_run, "companies"
     )
     if not args.dry_run and len(company_map) < len(companies):
         print(f"  warning: only {len(company_map)} company ids came back for {len(companies)} rows")
 
     upsert(
         url,
-        args.key,
+        token,
         "contacts:upsertMany",
         contact_rows(contacts, company_map),
         args.dry_run,
         "contacts",
     )
     upsert(
-        url, args.key, "leads:upsertMany", lead_rows(leads, company_map), args.dry_run, "leads"
+        url, token, "leads:upsertMany", lead_rows(leads, company_map), args.dry_run, "leads"
     )
     print("Done.")
 

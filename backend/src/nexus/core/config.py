@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     backend_port: int = 8000
 
     frontend_url: str = "http://localhost:5173"
+    #: Shared secret for the short-lived tokens the SPA sends to Convex. The
+    #: Convex deployment holds the same value as VBASE_CONVEX_AUTH_SECRET.
+    #: Empty means /auth/convex-token answers 503.
+    convex_auth_secret: str = ""
     #: Extra browser origins allowed to call the API (comma separated). Needed
     #: when the SPA is served from a different host than the API, e.g. a
     #: Cloudflare Workers Static Assets URL.

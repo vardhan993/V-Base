@@ -18,6 +18,11 @@ from nexus.api.deps import (
 )
 from nexus.core.audit import record_activity
 from nexus.core.config import settings
+from nexus.core.convex_token import (
+    CONVEX_TOKEN_TTL_SECONDS,
+    ConvexTokenUnavailable,
+    issue_convex_token,
+)
 from nexus.core.db import get_session
 from nexus.core.email import EmailNotConfigured, EmailSendFailed, send_email
 from nexus.core.security import (
@@ -30,6 +35,7 @@ from nexus.core.security import (
 from nexus.database import AuthSession, Organization, PasswordResetToken, User
 from nexus.schemas.auth import (
     ChangePasswordRequest,
+    ConvexTokenResponse,
     LoginRequest,
     MeResponse,
     PasswordResetConfirm,
@@ -255,6 +261,24 @@ async def me(
             last_seen_at=auth_session.last_seen_at,
         ),
     )
+
+
+@router.get("/auth/convex-token", response_model=ConvexTokenResponse)
+async def convex_token(
+    current_user: User = Depends(get_current_user),
+) -> ConvexTokenResponse:
+    """Signed token for the Convex functions. Short lived; ask again when it runs out."""
+    try:
+        signed = issue_convex_token(
+            user_id=current_user.id,
+            organization_id=getattr(current_user, "organization_id", None),
+            is_superuser=bool(current_user.is_superuser),
+        )
+    except ConvexTokenUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    return ConvexTokenResponse(token=signed, expires_in=CONVEX_TOKEN_TTL_SECONDS)
 
 
 @router.get("/auth/sessions", response_model=list[SessionInfo])

@@ -56,36 +56,57 @@ A Convex account (the project is created in your name) and one browser login.
 After that the schema, functions and the first migrated screen can be built and
 deployed in the same session.
 
-## Access key (required)
+## Per-user sign-in (required)
 
-Convex answers anyone who has the deployment URL. Every public function checks a
-shared access key, so both places must have the same value:
+Convex answers anyone who has the deployment URL, so every public function
+needs a signed token for the user who is asking. Nothing secret ships in the
+browser bundle.
 
-1. Convex deployment env var `VBASE_CONVEX_ACCESS_KEY`
-   (`cd apps/web && npx convex env set VBASE_CONVEX_ACCESS_KEY <value>`).
-2. Web build var `VITE_CONVEX_ACCESS_KEY` in `apps/web/.env.local` and in the
-   hosting build settings.
+How it works:
 
-If the Convex var is missing, every function refuses to run. If the build var is
-missing or different, the page gets "Not allowed: missing or wrong access key".
+1. The SPA calls `GET /auth/convex-token` on the REST API. The endpoint needs a
+   signed-in user.
+2. The API signs `{sub, org, adm, iat, exp}` with HMAC-SHA256 and returns it.
+   The token lasts 5 minutes.
+3. The SPA sends that token as the `token` argument on each Convex call.
+4. `convex/auth.ts` checks the signature and the expiry before any data is read
+   or written. A bad, missing or expired token is refused.
 
-This key is in the browser bundle, so it is not per-user security. It blocks a
-stranger with only the URL. Add Convex Auth or a signed token from the REST API
-before this data becomes sensitive.
+Set the same secret in two places:
+
+1. Convex deployment env var `VBASE_CONVEX_AUTH_SECRET`
+   (`cd apps/web && npx convex env set VBASE_CONVEX_AUTH_SECRET <value>`,
+   add `--prod` for the production deployment).
+2. API env var `CONVEX_AUTH_SECRET` on the host (Render). Use 32+ characters.
+
+If the Convex value is missing, every function refuses to run. If the API value
+is missing or different, `/auth/convex-token` answers 503 and the AI CRM page
+shows an error.
+
+Order of a first go-live: set `CONVEX_AUTH_SECRET` on the API, deploy the API,
+deploy the Convex functions (`npx convex deploy`), then deploy the site. The code
+no longer reads `VITE_CONVEX_ACCESS_KEY` or `VBASE_CONVEX_ACCESS_KEY`.
+
+The production deployment still runs the old access-key code until that
+`npx convex deploy`, so keep `VBASE_CONVEX_ACCESS_KEY` set on it until you cut
+over. Remove it after the new functions and the new site are live.
 
 ## Build the live site against Convex
 
 `apps/web/.env.local` holds the dev deployment URL, and Vite lets `.env.local`
-win over `.env`. A plain `npm run build` therefore ships the dev URL. Pass the
-production values on the build line so they win:
+win over `.env`. A plain `npm run build` therefore ships the dev URL. Use the
+live build script instead:
 
 ```bash
 cd apps/web
-VITE_CONVEX_URL=https://good-panda-959.convex.cloud \
-VITE_CONVEX_ACCESS_KEY=<access key> \
-npm run build
+npm run build:live
 # then deploy dist/ to Freebuff Sites with apps/web/deploy-manifest.json
 ```
+
+`npm run build:live` (`scripts/build-live.mjs`) sets the production Convex URL
+for the build, then checks `dist/`: it fails when the prod URL is in no bundle
+file, and it fails when the dev deployment name appears at all. Set
+`VITE_CONVEX_URL_LIVE` to override the URL.
 
 Check the result before uploading: `grep -rl good-panda-959 dist/assets` must
 find `dist/assets/ai-crm-*.js`, and no file may contain the dev subdomain.
@@ -93,7 +114,7 @@ find `dist/assets/ai-crm-*.js`, and no file may contain the dev subdomain.
 ### Data copy
 
 `scripts/import_to_convex.py` reads Neon (`DATABASE_URL`) and writes to the
-deployment with `VBASE_CONVEX_ACCESS_KEY`:
+deployment. It signs its own token with `CONVEX_AUTH_SECRET`:
 
 ```bash
 DATABASE_URL="$(cat .local-secrets/neon_dsn_asyncpg.txt)" \
@@ -101,6 +122,33 @@ VBASE_CONVEX_ACCESS_KEY=<access key> \
 .venv/Scripts/python.exe scripts/import_to_convex.py
 ```
 
-The AI CRM quality card scores the newest 8,000 rows per table, because one
-Convex function may read about 32k documents and this workspace has more
-contacts than that. The page says "From the newest rows only" when this applies.
+One Convex function may read about 32k documents, and this workspace holds more
+contacts than that. The quality totals therefore come from `contactQualityPage`
+and `companyQualityPage`, which walk each table 8,000 rows at a time; the page
+adds the pages up, so the totals stay exact.
+
+## The Convex copy is a snapshot
+
+The copy is one way, from PostgreSQL to Convex. Nothing sends new writes back.
+
+- A lead, contact or company added or edited in the app goes to PostgreSQL only.
+- The AI CRM page reads Convex, so it will not show that record until the next
+  copy runs.
+- A record deleted in PostgreSQL stays in Convex until the next copy and a
+  cleanup.
+- The copy matches rows by `legacyId`, and by email when a row has no
+  `legacyId`. Rows with a duplicate email are merged, so the totals can be
+  smaller than in PostgreSQL.
+
+Run the copy again to refresh:
+
+```bash
+DATABASE_URL="$(cat .local-secrets/neon_dsn_asyncpg.txt)" \
+VBASE_CONVEX_ACCESS_KEY=<access key> \
+.venv/Scripts/python.exe scripts/import_to_convex.py
+```
+
+Options to keep the two in step: a timer that runs the copy every few minutes
+(late rows, simple), a push from the API after each write (fast, needs an
+outbox table), or moving the writes to Convex and retiring PostgreSQL. See
+the sign-in section above for what each side must have set.

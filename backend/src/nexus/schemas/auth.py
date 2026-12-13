@@ -49,6 +49,13 @@ class MeResponse(BaseModel):
     session: SessionInfo | None = None
 
 
+class ConvexTokenResponse(BaseModel):
+    """A signed token the SPA sends with each Convex call."""
+
+    token: str
+    expires_in: int
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=128)
     new_password: str = Field(..., min_length=8, max_length=128)

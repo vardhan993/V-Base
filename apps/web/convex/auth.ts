@@ -1,42 +1,82 @@
 import { v } from "convex/values";
 
 /**
- * Access check for the public Convex functions.
+ * Per-user auth for the public Convex functions.
  *
- * Convex deployments answer anyone who has the deployment URL. Until real
- * per-user login (Convex Auth or a JWT from the REST API) is wired up, every
- * public function requires a shared access key. The key lives in a Convex
- * environment variable and never in the repo.
+ * The SPA asks the REST API for a short-lived token (GET /auth/convex-token).
+ * The API signs it with HMAC-SHA256 using a shared secret; this file checks the
+ * signature and the expiry before any data is touched. The secret never reaches
+ * the browser, so a copy of the app cannot mint tokens.
  *
- * Limits, stated plainly: the web app sends the key from the browser, so the
- * key is in the built bundle. It stops a stranger who only has the URL, and it
- * stops accidents. It is not per-user security. Replace it with Convex Auth
- * before this data is sensitive.
+ * Set the same value in two places:
+ *   Convex: npx convex env set VBASE_CONVEX_AUTH_SECRET <value>
+ *   API:    CONVEX_AUTH_SECRET=<value>
  */
 
-const ACCESS_KEY_ENV = "VBASE_CONVEX_ACCESS_KEY";
+export const token = v.string();
 
-/** Add to an args object so the caller can pass the key. */
-export const accessKey = v.optional(v.string());
+const SECRET_ENV = "VBASE_CONVEX_AUTH_SECRET";
 
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
+/**
+ * Claims the functions use. The API also signs `org`, `adm` and `iat`; nothing
+ * here reads them yet, so they stay out of the type.
+ */
+export type ConvexUser = {
+  /** User id as a string. */
+  sub: string;
+  /** Expiry, epoch seconds. */
+  exp: number;
+};
+
+function base64UrlToBytes(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
+  const rest = padded.length % 4;
+  return Uint8Array.from(atob(rest === 0 ? padded : padded + "=".repeat(4 - rest)), (char) =>
+    char.charCodeAt(0),
+  );
 }
 
-/** Throw unless the caller sent the configured access key. */
-export function requireAccessKey(key: string | undefined): void {
-  const expected = process.env[ACCESS_KEY_ENV];
-  if (!expected) {
-    throw new Error(
-      `${ACCESS_KEY_ENV} is not set on this Convex deployment, so these functions refuse to run.`
-    );
+function deny(message = "Not allowed: sign in again."): never {
+  throw new Error(message);
+}
+
+/**
+ * Verify the token and return its claims. Throws when the token is missing,
+ * forged or expired; the caller runs nothing after that.
+ */
+export async function requireUser(signed: string): Promise<ConvexUser> {
+  const secret = process.env[SECRET_ENV];
+  if (!secret) {
+    throw new Error(`Convex is not configured: set ${SECRET_ENV} on the deployment.`);
   }
-  if (!key || !safeEqual(key, expected)) {
-    throw new Error("Not allowed: missing or wrong access key.");
+  const parts = (signed ?? "").split(".");
+  if (parts.length !== 2) deny();
+  const [payload, signature] = parts;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const signatureBytes = base64UrlToBytes(signature) as unknown as BufferSource;
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    signatureBytes,
+    new TextEncoder().encode(payload) as unknown as BufferSource,
+  );
+  if (!valid) deny();
+
+  let claims: ConvexUser;
+  try {
+    claims = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payload))) as ConvexUser;
+  } catch {
+    deny();
   }
+  if (!claims || typeof claims.sub !== "string" || !claims.sub) deny();
+  if (typeof claims.exp !== "number" || claims.exp * 1000 <= Date.now()) {
+    deny("Not allowed: the sign-in token expired. Reload the page.");
+  }
+  return claims;
 }

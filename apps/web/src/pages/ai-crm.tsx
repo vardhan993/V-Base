@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
-import { convexEnabled, fetchAiCrmDashboard, markConvexOutcome } from "@/lib/convex";
+import {
+  convexEnabled,
+  fetchAiCrmDashboard,
+  fetchQualitySummary,
+  markConvexOutcome,
+} from "@/lib/convex";
 import { useAuthStore, toast } from "@/lib/store";
 import { Lead, QualitySummary } from "@/lib/types";
 
@@ -50,8 +55,6 @@ export function AiCrmPage() {
   const isAdmin = Boolean(useAuthStore((s) => s.user?.is_superuser));
   const [topLeads, setTopLeads] = useState<Lead[]>([]);
   const [quality, setQuality] = useState<QualitySummary | null>(null);
-  // Convex scores a sample of the rows, not every row, so the page says so.
-  const [qualitySampled, setQualitySampled] = useState(false);
   const [dupCount, setDupCount] = useState<number>(0);
   const [dups, setDups] = useState<DupCandidate[]>([]);
   const [reviewContacts, setReviewContacts] = useState<ReviewContact[]>([]);
@@ -74,15 +77,18 @@ export function AiCrmPage() {
     try {
       // Convex deployment configured: one query returns the whole page.
       if (convexEnabled) {
-        const dashboard = await fetchAiCrmDashboard({
-          lifecycleStage: filters.lifecycle_stage || undefined,
-          leadStatus: filters.lead_status || undefined,
-          minScore: filters.min_score ? Number(filters.min_score) : undefined,
-          ownerId: filters.owner_id ? Number(filters.owner_id) : undefined,
-        });
+        // The quality totals need every row, so they come from paged queries.
+        const [dashboard, qualitySummary] = await Promise.all([
+          fetchAiCrmDashboard({
+            lifecycleStage: filters.lifecycle_stage || undefined,
+            leadStatus: filters.lead_status || undefined,
+            minScore: filters.min_score ? Number(filters.min_score) : undefined,
+            ownerId: filters.owner_id ? Number(filters.owner_id) : undefined,
+          }),
+          fetchQualitySummary(),
+        ]);
         setTopLeads(dashboard.leads || []);
-        setQuality(dashboard.quality);
-        setQualitySampled(Boolean((dashboard as { qualitySampled?: boolean }).qualitySampled));
+        setQuality(qualitySummary);
         setTrends(dashboard.trends || []);
         setReviewContacts(dashboard.reviewContacts || []);
         setDups([]);
@@ -215,6 +221,12 @@ export function AiCrmPage() {
         <p className="text-sm text-[var(--vbase-slate500)]">
           Lead scoring, data quality, duplicates, trends, and outreach in one place.
         </p>
+        {convexEnabled && (
+          <p className="mt-2 rounded-xl bg-[var(--vbase-slate100)] px-3 py-2 text-xs text-[var(--vbase-slate600)]">
+            This page reads a copy of the database. It is not live: records you add or edit in the app
+            appear here only after the next data copy.
+          </p>
+        )}
       </div>
 
       <div className="vbase-card rounded-2xl p-3 sm:p-4">
@@ -288,11 +300,7 @@ export function AiCrmPage() {
               <div className="mt-1 text-sm text-[var(--vbase-slate500)]">
                 {quality?.contacts.total ?? 0} contacts scored
               </div>
-              {qualitySampled && (
-                <div className="mt-1 text-xs text-[var(--vbase-slate500)]">
-                  From the newest rows only
-                </div>
-              )}
+
             </Link>
             <Link to="/duplicates" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Pending duplicates</div>

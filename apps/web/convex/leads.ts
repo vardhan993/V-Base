@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { scoreLead, ScoreRule, ActivityStats } from "./scoring";
-import { accessKey, requireAccessKey } from "./auth";
+import { token, requireUser } from "./auth";
 
 /**
  * Leads: the prospect pipeline, with explainable scoring.
@@ -149,9 +149,35 @@ async function activityStats(
   };
 }
 
-/** Score a lead document and return the columns that hold the result. */
-async function computeScore(ctx: { db: any }, doc: Doc<"leads">) {
-  const stats = await activityStats(ctx, doc._id);
+/** The lead fields the rules read. */
+type ScoreFacts = Pick<
+  Doc<"leads">,
+  | "email"
+  | "phone"
+  | "linkedinUrl"
+  | "jobTitle"
+  | "seniority"
+  | "companyName"
+  | "companyId"
+  | "employeeCount"
+  | "industry"
+  | "country"
+  | "nextFollowUpAt"
+  | "consentStatus"
+>;
+
+/**
+ * Score a lead and return the columns that hold the result. A lead that is not
+ * stored yet has no id, and so no activities.
+ */
+async function computeScore(
+  ctx: { db: any },
+  doc: ScoreFacts,
+  leadId: Doc<"leads">["_id"] | null,
+) {
+  const stats = leadId
+    ? await activityStats(ctx, leadId)
+    : { activityCount: 0, recentActivityCount: 0, lastActivityAt: undefined };
   const result = scoreLead(
     {
       email: doc.email,
@@ -181,7 +207,7 @@ async function computeScore(ctx: { db: any }, doc: Doc<"leads">) {
 
 export const list = query({
   args: {
-    accessKey,
+    token,
     lifecycleStage: v.optional(v.string()),
     leadStatus: v.optional(v.string()),
     minScore: v.optional(v.number()),
@@ -191,7 +217,7 @@ export const list = query({
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const limit = Math.min(args.limit ?? 50, 200);
     const needle = (args.search ?? "").trim().toLowerCase();
     const rows = await ctx.db.query("leads").collect();
@@ -213,42 +239,37 @@ export const list = query({
 });
 
 export const get = query({
-  args: { id: v.id("leads"), accessKey },
+  args: { id: v.id("leads"), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const doc = await ctx.db.get(args.id);
     return doc ? toApiLead(doc) : null;
   },
 });
 
 export const create = mutation({
-  args: { ...leadFields, accessKey },
+  args: { ...leadFields, token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
+    const { token: _token, ...fields } = args;
     const now = Date.now();
-    const id = await ctx.db.insert("leads", {
-      ...args,
-      fullName: args.fullName || [args.firstName, args.lastName].filter(Boolean).join(" ") || undefined,
-      leadScore: 0,
-      scoreBreakdown: [],
-      fitScore: 0,
-      engagementScore: 0,
-      scoreSummary: "No scoring rules met yet.",
-      dataQualityScore: leadQuality(args),
+    return await ctx.db.insert("leads", {
+      ...fields,
+      fullName:
+        fields.fullName || [fields.firstName, fields.lastName].filter(Boolean).join(" ") || undefined,
+      dataQualityScore: leadQuality(fields),
       isArchived: false,
       createdAt: now,
       updatedAt: now,
+      ...(await computeScore(ctx, fields, null)),
     });
-    const doc = await ctx.db.get(id);
-    if (doc) await ctx.db.patch(id, await computeScore(ctx, doc));
-    return id;
   },
 });
 
 export const update = mutation({
-  args: { id: v.id("leads"), patch: v.object(leadFields), accessKey },
+  args: { id: v.id("leads"), patch: v.object(leadFields), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Lead not found");
     const merged = { ...existing, ...args.patch };
@@ -256,9 +277,8 @@ export const update = mutation({
       ...args.patch,
       dataQualityScore: leadQuality(merged),
       updatedAt: Date.now(),
+      ...(await computeScore(ctx, merged, args.id)),
     });
-    const doc = await ctx.db.get(args.id);
-    if (doc) await ctx.db.patch(args.id, await computeScore(ctx, doc));
     return args.id;
   },
 });
@@ -266,12 +286,12 @@ export const update = mutation({
 /** Mark a lead won or lost. Passing no outcome clears it. */
 export const setOutcome = mutation({
   args: {
-    accessKey,
+    token,
     id: v.id("leads"),
     outcome: v.optional(v.union(v.literal("won"), v.literal("lost"))),
   },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Lead not found");
     await ctx.db.patch(args.id, {
@@ -286,14 +306,14 @@ export const setOutcome = mutation({
 /** Log an interaction and rescore the lead, because engagement changed. */
 export const logActivity = mutation({
   args: {
-    accessKey,
+    token,
     leadId: v.id("leads"),
     kind: v.string(),
     note: v.optional(v.string()),
     at: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const lead = await ctx.db.get(args.leadId);
     if (!lead) throw new Error("Lead not found");
     const at = args.at ?? Date.now();
@@ -304,19 +324,19 @@ export const logActivity = mutation({
       note: args.note,
       at,
     });
-    await ctx.db.patch(args.leadId, await computeScore(ctx, lead));
+    await ctx.db.patch(args.leadId, await computeScore(ctx, lead, args.leadId));
     return at;
   },
 });
 
 /** Recompute the stored score for every lead. Run after rule changes. */
 export const rescore = mutation({
-  args: { accessKey },
+  args: { token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const rows = await ctx.db.query("leads").collect();
     for (const row of rows) {
-      await ctx.db.patch(row._id, await computeScore(ctx, row));
+      await ctx.db.patch(row._id, await computeScore(ctx, row, row._id));
     }
     return { scored: rows.length };
   },
@@ -347,21 +367,21 @@ export async function trendRows(ctx: { db: any }, months = 12) {
 }
 
 export const trends = query({
-  args: { accessKey, months: v.optional(v.number()) },
+  args: { token, months: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     return await trendRows(ctx, args.months ?? 12);
   },
 });
 
 /** Bulk load from the REST export. Matches on `legacyId`, then email. */
 export const upsertMany = mutation({
-  args: { accessKey, rows: v.array(v.object(leadFields)) },
+  args: { token, rows: v.array(v.object(leadFields)) },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     let created = 0;
     let updated = 0;
-    const ids: Array<{ legacyId?: number; id: string }> = [];
+    const ids: Array<{ legacyId?: number; id: Doc<"leads">["_id"] }> = [];
     for (const row of args.rows) {
       let existing: Doc<"leads"> | null = null;
       if (row.legacyId !== undefined) {
@@ -378,34 +398,29 @@ export const upsertMany = mutation({
       }
       const fullName =
         row.fullName || [row.firstName, row.lastName].filter(Boolean).join(" ") || undefined;
+      const now = Date.now();
       if (existing) {
+        const merged = { ...existing, ...row, fullName: fullName ?? existing.fullName };
         await ctx.db.patch(existing._id, {
           ...row,
-          fullName: fullName ?? existing.fullName,
+          fullName: merged.fullName,
           dataQualityScore: leadQuality(row),
-          updatedAt: Date.now(),
+          updatedAt: now,
+          ...(await computeScore(ctx, merged, existing._id)),
         });
-        const doc = await ctx.db.get(existing._id);
-        if (doc) await ctx.db.patch(existing._id, await computeScore(ctx, doc));
-        ids.push({ legacyId: row.legacyId, id: existing._id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id: existing._id });
         updated += 1;
       } else {
         const id = await ctx.db.insert("leads", {
           ...row,
           fullName,
-          leadScore: 0,
-          scoreBreakdown: [],
-          fitScore: 0,
-          engagementScore: 0,
-          scoreSummary: "No scoring rules met yet.",
           dataQualityScore: leadQuality(row),
           isArchived: false,
-          createdAt: row.createdAt ?? Date.now(),
-          updatedAt: Date.now(),
+          createdAt: row.createdAt ?? now,
+          updatedAt: now,
+          ...(await computeScore(ctx, row, null)),
         });
-        const doc = await ctx.db.get(id);
-        if (doc) await ctx.db.patch(id, await computeScore(ctx, doc));
-        ids.push({ legacyId: row.legacyId, id: id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id });
         created += 1;
       }
     }

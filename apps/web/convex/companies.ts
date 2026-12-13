@@ -1,7 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
-import { accessKey, requireAccessKey } from "./auth";
+import { token, requireUser } from "./auth";
 
 /** Companies: the accounts contacts and leads belong to. */
 
@@ -64,13 +64,13 @@ export function toApiCompany(doc: Doc<"companies">) {
 
 export const list = query({
   args: {
-    accessKey,
+    token,
     search: v.optional(v.string()),
     limit: v.optional(v.number()),
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const limit = Math.min(args.limit ?? 50, 200);
     const needle = (args.search ?? "").trim().toLowerCase();
     const rows = await ctx.db.query("companies").collect();
@@ -88,23 +88,24 @@ export const list = query({
 });
 
 export const get = query({
-  args: { id: v.id("companies"), accessKey },
+  args: { id: v.id("companies"), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const doc = await ctx.db.get(args.id);
     return doc ? toApiCompany(doc) : null;
   },
 });
 
 export const create = mutation({
-  args: { ...companyFields, accessKey },
+  args: { ...companyFields, token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
+    const { token: _token, ...fields } = args;
     const now = Date.now();
     return await ctx.db.insert("companies", {
-      ...args,
-      domain: normaliseDomain(args.domain ?? args.website),
-      dataQualityScore: companyQuality(args),
+      ...fields,
+      domain: normaliseDomain(fields.domain ?? fields.website),
+      dataQualityScore: companyQuality(fields),
       isArchived: false,
       createdAt: now,
       updatedAt: now,
@@ -113,9 +114,9 @@ export const create = mutation({
 });
 
 export const update = mutation({
-  args: { id: v.id("companies"), patch: v.object(companyFields), accessKey },
+  args: { id: v.id("companies"), patch: v.object(companyFields), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Company not found");
     const merged = { ...existing, ...args.patch };
@@ -131,12 +132,12 @@ export const update = mutation({
 
 /** Bulk load from the REST export. Matches on `legacyId`, then domain, then name. */
 export const upsertMany = mutation({
-  args: { accessKey, rows: v.array(v.object(companyFields)) },
+  args: { token, rows: v.array(v.object(companyFields)) },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     let created = 0;
     let updated = 0;
-    const ids: Array<{ legacyId?: number; id: string }> = [];
+    const ids: Array<{ legacyId?: number; id: Doc<"companies">["_id"] }> = [];
     for (const row of args.rows) {
       const domain = normaliseDomain(row.domain ?? row.website);
       let existing: Doc<"companies"> | null = null;
@@ -165,7 +166,7 @@ export const upsertMany = mutation({
           dataQualityScore: companyQuality(row),
           updatedAt: Date.now(),
         });
-        ids.push({ legacyId: row.legacyId, id: existing._id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id: existing._id });
         updated += 1;
       } else {
         const id = await ctx.db.insert("companies", {
@@ -176,7 +177,7 @@ export const upsertMany = mutation({
           createdAt: row.createdAt ?? Date.now(),
           updatedAt: Date.now(),
         });
-        ids.push({ legacyId: row.legacyId, id: id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id: id });
         created += 1;
       }
     }

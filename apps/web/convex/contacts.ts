@@ -1,7 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
-import { accessKey, requireAccessKey } from "./auth";
+import { token, requireUser } from "./auth";
 
 /**
  * Contacts: the people records.
@@ -86,13 +86,13 @@ export function toApiContact(doc: Doc<"contacts">) {
 
 export const list = query({
   args: {
-    accessKey,
+    token,
     search: v.optional(v.string()),
     limit: v.optional(v.number()),
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const limit = Math.min(args.limit ?? 50, 200);
     const rows = await ctx.db.query("contacts").collect();
     const needle = (args.search ?? "").trim().toLowerCase();
@@ -113,57 +113,42 @@ export const list = query({
 });
 
 export const get = query({
-  args: { id: v.id("contacts"), accessKey },
+  args: { id: v.id("contacts"), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const doc = await ctx.db.get(args.id);
     return doc ? toApiContact(doc) : null;
   },
 });
 
 export const create = mutation({
-  args: { ...contactFields, accessKey },
+  args: { ...contactFields, token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
+    const { token: _token, ...fields } = args;
     const now = Date.now();
-    const name =
-      args.fullName || [args.firstName, args.lastName].filter(Boolean).join(" ");
-    const id = await ctx.db.insert("contacts", {
-      ...args,
+    const name = fields.fullName || [fields.firstName, fields.lastName].filter(Boolean).join(" ");
+    return await ctx.db.insert("contacts", {
+      ...fields,
       fullName: name || undefined,
-      dataQualityScore: contactQuality({
-        email: args.email,
-        phone: args.phone,
-        linkedinUrl: args.linkedinUrl,
-        jobTitle: args.jobTitle,
-        companyName: args.companyName,
-        country: args.country,
-      }),
+      dataQualityScore: contactQuality(fields),
       isArchived: false,
       createdAt: now,
       updatedAt: now,
     });
-    return id;
   },
 });
 
 export const update = mutation({
-  args: { id: v.id("contacts"), patch: v.object(contactFields), accessKey },
+  args: { id: v.id("contacts"), patch: v.object(contactFields), token },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Contact not found");
     const merged = { ...existing, ...args.patch };
     await ctx.db.patch(args.id, {
       ...args.patch,
-      dataQualityScore: contactQuality({
-        email: merged.email,
-        phone: merged.phone,
-        linkedinUrl: merged.linkedinUrl,
-        jobTitle: merged.jobTitle,
-        companyName: merged.companyName,
-        country: merged.country,
-      }),
+      dataQualityScore: contactQuality(merged),
       updatedAt: Date.now(),
     });
     return args.id;
@@ -172,12 +157,12 @@ export const update = mutation({
 
 /** Bulk load from the REST export. Matches on `legacyId`, then email. */
 export const upsertMany = mutation({
-  args: { accessKey, rows: v.array(v.object(contactFields)) },
+  args: { token, rows: v.array(v.object(contactFields)) },
   handler: async (ctx, args) => {
-    requireAccessKey(args.accessKey);
+    await requireUser(args.token);
     let created = 0;
     let updated = 0;
-    const ids: Array<{ legacyId?: number; id: string }> = [];
+    const ids: Array<{ legacyId?: number; id: Doc<"contacts">["_id"] }> = [];
     for (const row of args.rows) {
       const name =
         row.fullName || [row.firstName, row.lastName].filter(Boolean).join(" ");
@@ -202,7 +187,7 @@ export const upsertMany = mutation({
           dataQualityScore: quality,
           updatedAt: Date.now(),
         });
-        ids.push({ legacyId: row.legacyId, id: existing._id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id: existing._id });
         updated += 1;
       } else {
         const id = await ctx.db.insert("contacts", {
@@ -213,7 +198,7 @@ export const upsertMany = mutation({
           createdAt: row.createdAt ?? Date.now(),
           updatedAt: Date.now(),
         });
-        ids.push({ legacyId: row.legacyId, id: id as unknown as string });
+        ids.push({ legacyId: row.legacyId, id: id });
         created += 1;
       }
     }
