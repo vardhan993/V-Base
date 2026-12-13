@@ -46,7 +46,7 @@ _MAX_PREVIEW_COLS = 60
 #: endpoint live (rows added so far are visible while the run continues). Rows
 #: the database rejects are flagged and skipped — only a connection-level
 #: failure would give up the uncommitted batch.
-_FLUSH_EVERY = 25
+_FLUSH_EVERY = 500
 
 #: Row-level import behaviour.
 STRATEGIES = {
@@ -461,9 +461,10 @@ async def run_import(
     """Apply the import row by row, in batched commits, continuing past bad rows.
 
     Every row is planned first (same code path as ``/import/plan``), then rows
-    are applied and committed every ``_FLUSH_EVERY`` rows. Each row's writes run
-    inside a savepoint, so a row the database rejects is flagged in the error
-    report and the run keeps going instead of stopping. Each completed batch is
+    are applied in batches of ``_FLUSH_EVERY``: one savepoint, one flush and one
+    commit per batch. A batch the database rejects is undone and replayed row by
+    row, so a rejected row is still flagged in the error report and the run
+    keeps going instead of stopping. Each completed batch is
     durable and visible to ``/import/progress`` immediately, so the live
     counters show how many rows have actually been written while the run is
     still going. An unexpected (non-row) failure rolls back only the in-flight
@@ -479,6 +480,7 @@ async def run_import(
     job.last_heartbeat = _utcnow()
     job.rows_total = int(df.shape[0])
     job.rows_processed = 0
+    processed = 0
     job.error_summary = None
     # Clears any previous attempt so a re-run is not additive.
     await session.execute(ImportErrorRow.__table__.delete().where(ImportErrorRow.import_job_id == job.id))
@@ -597,169 +599,211 @@ async def run_import(
         _record_row(session, job, idx, raw_row, normalized, "invalid", reason, None, entity)
         _record_error(session, job, idx, None, raw_row, reason, "error")
 
-    try:
-        for idx, (tag, normalized), raw_row in plan_rows:
-            job.rows_processed = (job.rows_processed or 0) + 1
+    def _new_records_snapshot() -> tuple[dict[str, Any], ...]:
+        """The in-memory match maps, copied so a failed batch can be undone."""
+        return (
+            dict(new_contacts_email),
+            dict(new_contacts_name),
+            dict(new_companies_domain),
+            dict(new_companies_name),
+        )
 
-            if tag != "row":
-                counters["invalid"] += 1
-                _record_row(session, job, idx, raw_row, {}, "invalid", "No mapped values", None, None)
-                _record_error(session, job, idx, None, None, "No mapped values", "error")
-                continue
+    def _restore_new_records(snapshot: tuple[dict[str, Any], ...]) -> None:
+        for target_map, saved in zip(
+            (new_contacts_email, new_contacts_name, new_companies_domain, new_companies_name),
+            snapshot,
+            strict=True,
+        ):
+            target_map.clear()
+            target_map.update(saved)
 
-            entity = "company" if _looks_like_company(normalized) else ("contact" if _looks_like_contact(normalized) else None)
-            if entity is None:
-                counters["invalid"] += 1
-                reason = "Could not classify row as company or contact"
-                _record_row(session, job, idx, raw_row, normalized, "invalid", reason, None, None)
-                _record_error(session, job, idx, None, None, reason, "error")
-                continue
-            existing = _match(normalized, entity)
-            plan = _plan_action_locally(
-                existing, entity, normalized, job.strategy, job.update_mode, custom_fields_map, custom_values
-            )
-            action = plan["action"]
+    async def _apply_row(tag: str, normalized: dict[str, Any]) -> dict[str, Any]:
+        """Plan and write one row, without a savepoint and without flushing.
 
-            if action == "invalid":
-                counters["invalid"] += 1
-                _record_row(session, job, idx, raw_row, normalized, "invalid", plan.get("reason"), None, None)
-                _record_error(session, job, idx, None, plan.get("reason"), plan.get("reason"), "error")
-                continue
+        Returns what happened. The caller records it after the batch is in the
+        database, so one flush covers hundreds of rows. This raises only when
+        the database rejects the row, which the batch loop turns into a
+        row-by-row retry.
+        """
+        if tag != "row":
+            return {"status": "invalid", "reason": "No mapped values"}
 
-            if action == "skipped":
-                if plan.get("duplicate_of"):
-                    if allow_duplicate_creates:
-                        # Explicit opt-in: insert anyway and flag for the Duplicates page.
-                        # A per-row savepoint keeps a bad row from stopping the run.
-                        try:
-                            async with session.begin_nested():
-                                created = await _apply_create(
-                                    session,
-                                    normalized,
-                                    plan["entity"],
-                                    current_user.id,
-                                    company=_match({"company_name": normalized.get("company_name")}, "company")
-                                    if plan["entity"] == "contact"
-                                    else None,
-                                )
-                                await session.flush()
-                                _flag_duplicate(session, plan["entity"], plan["duplicate_of"], created, plan)
-                                _record_row(
-                                    session,
-                                    job,
-                                    idx,
-                                    raw_row,
-                                    normalized,
-                                    "duplicate",
-                                    plan.get("reason"),
-                                    created,
-                                    plan["entity"],
-                                )
-                            counters["duplicate"] += 1
-                            # Register only after the savepoint released — a
-                            # rolled-back create must not stay findable.
-                            _register(created, plan["entity"], normalized)
-                        except Exception as exc:
-                            await _flag_row_rejected(idx, raw_row, normalized, exc, plan["entity"])
-                    else:
-                        counters["skipped"] += 1
-                        _record_row(
-                            session, job, idx, raw_row, normalized, "skipped", plan.get("reason"), None, plan["entity"]
-                        )
-                        _record_error(session, job, idx, None, raw_row, plan.get("reason") or "Duplicate", "warning")
-                    continue
-                counters["skipped"] += 1
-                _record_row(session, job, idx, raw_row, normalized, "skipped", plan.get("reason"), None, plan["entity"])
-                _record_error(session, job, idx, None, raw_row, plan.get("reason") or "No matching record", "warning")
-                continue
+        entity = "company" if _looks_like_company(normalized) else (
+            "contact" if _looks_like_contact(normalized) else None
+        )
+        if entity is None:
+            return {"status": "invalid", "reason": "Could not classify row as company or contact"}
+        existing = _match(normalized, entity)
+        plan = _plan_action_locally(
+            existing, entity, normalized, job.strategy, job.update_mode, custom_fields_map, custom_values
+        )
+        action = plan["action"]
 
-            if action == "unchanged":
-                counters["unchanged"] += 1
-                _record_row(
+        if action == "invalid":
+            return {"status": "invalid", "reason": plan.get("reason")}
+
+        if action == "skipped":
+            if plan.get("duplicate_of") and allow_duplicate_creates:
+                created, created_company = await _apply_create(
                     session,
-                    job,
-                    idx,
-                    raw_row,
                     normalized,
-                    "unchanged",
-                    "All mapped fields already up to date",
-                    plan.get("target"),
                     plan["entity"],
+                    current_user.id,
+                    company=_match({"company_name": normalized.get("company_name")}, "company")
+                    if plan["entity"] == "contact"
+                    else None,
                 )
-                continue
+                _register(created, plan["entity"], normalized)
+                if created_company is not None:
+                    _register(created_company, "company", {"company_name": created_company.name})
+                return {
+                    "status": "duplicate",
+                    "entity": plan["entity"],
+                    "target": created,
+                    "reason": plan.get("reason"),
+                    "plan": plan,
+                }
+            return {
+                "status": "skipped",
+                "entity": plan["entity"],
+                "reason": plan.get("reason"),
+                "error": plan.get("reason") or ("Duplicate" if plan.get("duplicate_of") else "No matching record"),
+            }
 
-            if action == "updated":
-                # Per-row savepoint: one bad row is flagged, not fatal.
-                try:
-                    async with session.begin_nested():
-                        target = plan["target"]
-                        for field, change in plan["changes"].items():
-                            setattr(target, field, change["to"])
-                        target.data_quality_score = (
-                            _company_quality(target) if plan["entity"] == "company" else _contact_quality(target)
-                        )
-                        await session.flush()
-                        custom_written = await _apply_custom_values(
-                            session, normalized, plan["entity"], target.id, current_user.id, job.update_mode
-                        )
-                        _record_row(
-                            session,
-                            job,
-                            idx,
-                            raw_row,
-                            normalized,
-                            "updated",
-                            f"{len(plan['changes'])} field(s) updated"
-                            + (f", {custom_written} custom field(s)" if custom_written else ""),
-                            target,
-                            plan["entity"],
-                            update_preview=plan["changes"],
-                        )
-                    counters["updated"] += 1
-                except Exception as exc:
-                    await _flag_row_rejected(idx, raw_row, normalized, exc, plan["entity"])
-                continue
+        if action == "unchanged":
+            return {
+                "status": "unchanged",
+                "entity": plan["entity"],
+                "target": plan.get("target"),
+                "reason": "All mapped fields already up to date",
+            }
 
-            # action == "added"
-            # Per-row savepoint: one bad row is flagged, not fatal.
+        if action == "updated":
+            target = plan["target"]
+            for field, change in plan["changes"].items():
+                setattr(target, field, change["to"])
+            target.data_quality_score = (
+                _company_quality(target) if plan["entity"] == "company" else _contact_quality(target)
+            )
+            custom_written = await _apply_custom_values(
+                session, normalized, plan["entity"], target.id, current_user.id, job.update_mode
+            )
+            return {
+                "status": "updated",
+                "entity": plan["entity"],
+                "target": target,
+                "reason": f"{len(plan['changes'])} field(s) updated"
+                + (f", {custom_written} custom field(s)" if custom_written else ""),
+                "update_preview": plan["changes"],
+            }
+
+        # action == "added"
+        created, created_company = await _apply_create(
+            session,
+            normalized,
+            plan["entity"],
+            current_user.id,
+            company=_match({"company_name": normalized.get("company_name")}, "company")
+            if plan["entity"] == "contact"
+            else None,
+        )
+        # Register at once: later rows in this batch must find it. A failed
+        # batch restores these maps from a snapshot.
+        _register(created, plan["entity"], normalized)
+        if created_company is not None:
+            _register(created_company, "company", {"company_name": created_company.name})
+        # Custom values are keyed on the new record's id, so a row that writes
+        # custom fields needs the insert to reach the database first.
+        if _custom_targets(normalized):
+            await session.flush()
+        custom_written = await _apply_custom_values(
+            session, normalized, plan["entity"], created.id, current_user.id, job.update_mode
+        )
+        return {
+            "status": "added",
+            "entity": plan["entity"],
+            "target": created,
+            "reason": f"{custom_written} custom field(s)" if custom_written else None,
+        }
+
+    def _record_outcome(
+        idx: int, raw_row: dict[str, Any], normalized: dict[str, Any], outcome: dict[str, Any]
+    ) -> None:
+        """Count one finished row and write its report rows (one INSERT each)."""
+        status = outcome["status"]
+        counters[status] = counters.get(status, 0) + 1
+        entity = outcome.get("entity")
+        target = outcome.get("target")
+        if status == "invalid":
+            _record_row(session, job, idx, raw_row, normalized or {}, "invalid", outcome.get("reason"), None, None)
+            _record_error(session, job, idx, None, None, outcome.get("reason"), "error")
+            return
+        if status == "duplicate":
+            _flag_duplicate(session, entity, outcome["plan"]["duplicate_of"], target, outcome["plan"])
+            _record_row(session, job, idx, raw_row, normalized, "duplicate", outcome.get("reason"), target, entity)
+            return
+        if status == "skipped":
+            _record_row(session, job, idx, raw_row, normalized, "skipped", outcome.get("reason"), None, entity)
+            _record_error(session, job, idx, None, raw_row, outcome.get("error"), "warning")
+            return
+        _record_row(
+            session,
+            job,
+            idx,
+            raw_row,
+            normalized,
+            status,
+            outcome.get("reason"),
+            target,
+            entity,
+            update_preview=outcome.get("update_preview"),
+        )
+
+    try:
+        # Rows are applied in batches: one savepoint, one flush and one commit
+        # per batch, so a large file costs a handful of round trips per hundred
+        # rows instead of four per row. A batch the database rejects is undone
+        # and replayed row by row, which is how one bad row stays a flagged row
+        # and not a lost batch.
+        for start in range(0, len(plan_rows), _FLUSH_EVERY):
+            batch = plan_rows[start : start + _FLUSH_EVERY]
+            snapshot = _new_records_snapshot()
+            outcomes: list[tuple[int, tuple[str, Any], dict[str, Any], dict[str, Any]]] = []
             try:
                 async with session.begin_nested():
-                    created = await _apply_create(
-                        session,
-                        normalized,
-                        plan["entity"],
-                        current_user.id,
-                        company=_match({"company_name": normalized.get("company_name")}, "company")
-                        if plan["entity"] == "contact"
-                        else None,
-                    )
+                    for idx, (tag, normalized), raw_row in batch:
+                        outcomes.append((idx, (tag, normalized), raw_row, await _apply_row(tag, normalized)))
                     await session.flush()
-                    custom_written = await _apply_custom_values(
-                        session, normalized, plan["entity"], created.id, current_user.id, job.update_mode
+            except Exception:
+                # Undo the whole batch, then redo it one row at a time so only
+                # the rejected rows are flagged.
+                logger.info("Import batch at row %s was rejected; retrying row by row", start)
+                _restore_new_records(snapshot)
+                outcomes = []
+                for idx, (_tag, normalized), raw_row in batch:
+                    entity = (
+                        "company"
+                        if _looks_like_company(normalized)
+                        else ("contact" if _looks_like_contact(normalized) else None)
                     )
-                    _record_row(
-                        session,
-                        job,
-                        idx,
-                        raw_row,
-                        normalized,
-                        "added",
-                        f"{custom_written} custom field(s)" if custom_written else None,
-                        created,
-                        plan["entity"],
-                    )
-                counters["added"] += 1
-                # Register only after the savepoint released — a rolled-back
-                # create must not stay findable by later rows.
-                _register(created, plan["entity"], normalized)
-            except Exception as exc:
-                await _flag_row_rejected(idx, raw_row, normalized, exc, plan["entity"])
+                    try:
+                        async with session.begin_nested():
+                            outcome = await _apply_row(tag, normalized)
+                            await session.flush()
+                        outcomes.append((idx, (tag, normalized), raw_row, outcome))
+                    except Exception as exc:
+                        await _flag_row_rejected(idx, raw_row, normalized, exc, entity)
 
-            if (job.rows_processed or 0) % _FLUSH_EVERY == 0:
-                _persist_counters(job, counters)
-                job.last_heartbeat = _utcnow()
-                await session.commit()
+            for idx, (_tag, normalized), raw_row, outcome in outcomes:
+                _record_outcome(idx, raw_row, normalized, outcome)
 
+            processed += len(batch)
+            job.rows_processed = processed
+            _persist_counters(job, counters)
+            job.last_heartbeat = _utcnow()
+            await session.commit()
+
+        job.rows_processed = processed
         job.status = "completed"
     except Exception as exc:
         # Only non-row failures reach this (row-level problems are caught by
@@ -1373,7 +1417,13 @@ async def _apply_create(
     entity: str,
     user_id: int | None,
     company: Company | None = None,
-):
+) -> tuple[Any, Company | None]:
+    """Insert one planned row; returns the new record and its company, if any.
+
+    The company is returned so the run can make it findable by later rows. That
+    keeps the per-row company lookup out of the database: it used to run one
+    query per contact row.
+    """
     if entity == "company":
         employees = _coerce_int(normalized.get("employee_count"))
         company = Company(
@@ -1401,7 +1451,7 @@ async def _apply_create(
         )
         company.data_quality_score = _company_quality(company)
         session.add(company)
-        return company
+        return company, company
 
     contact = Contact(
         first_name=normalized.get("first_name"),
@@ -1444,11 +1494,15 @@ async def _apply_create(
                 company.data_quality_score = _company_quality(company)
                 session.add(company)
                 await session.flush()
+        elif company.id is None:
+            # The company was created earlier in this batch and is still only
+            # in memory; its id is needed for the contact's link.
+            await session.flush()
         contact.company_id = company.id
         contact.company_name = company.name
 
     session.add(contact)
-    return contact
+    return contact, company
 
 
 # asyncpg rejects statements with more than 32,767 parameters; stay safely below.

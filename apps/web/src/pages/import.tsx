@@ -249,26 +249,26 @@ export function ImportPage() {
     }
   };
 
-  const saveMapping = async (nextStep: Step) => {
-    if (!upload) return;
+  const saveMapping = async (nextStep: Step | null) => {
+    if (!upload) return false;
     const usable = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v));
     if (!Object.keys(usable).length) {
       toast("Map at least one column before continuing", "error");
-      return;
+      return false;
     }
     const unnamedCustom = Object.entries(usable).filter(
       ([, v]) => v === "custom:contact:" || v === "custom:company:"
     );
     if (unnamedCustom.length) {
       toast("Name every custom field before continuing", "error");
-      return;
+      return false;
     }
     const duplicates = Object.entries(usable)
       .filter(([, v]) => v === "email")
       .length;
     if (duplicates > 1) {
       toast("Only one column can map to Email", "error");
-      return;
+      return false;
     }
     setBusy("mapping");
     try {
@@ -279,9 +279,11 @@ export function ImportPage() {
         sheet_name: preview?.sheet_name ?? undefined,
       });
       setMapping(usable);
-      setStep(nextStep);
+      if (nextStep) setStep(nextStep);
+      return true;
     } catch (e: any) {
       toast(e?.data?.detail || e?.message || "Could not save the mapping", "error");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -441,9 +443,11 @@ export function ImportPage() {
           setAllowDuplicateCreates={setAllowDuplicateCreates}
           busy={busy}
           onBack={() => setStep("preview")}
+          // Stay on this step, with the button showing progress, until the dry
+          // run has a plan. Moving to Review first left the page blank while a
+          // big file was being planned.
           onReview={async () => {
-            await saveMapping("review");
-            await runDryRun();
+            if (await saveMapping(null)) await runDryRun();
           }}
         />
       )}

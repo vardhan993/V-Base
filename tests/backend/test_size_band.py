@@ -49,7 +49,7 @@ def test_import_create_fills_the_band_from_the_headcount() -> None:
 
     from nexus.api.v1.import_ import _apply_create
 
-    company = asyncio.run(
+    company, _linked = asyncio.run(
         _apply_create(_NullSession(), {"company_name": "Band Co", "employee_count": "420"}, "company", None)
     )
     assert company.employee_count == 420
@@ -61,7 +61,7 @@ def test_import_create_keeps_a_given_band() -> None:
 
     from nexus.api.v1.import_ import _apply_create
 
-    company = asyncio.run(
+    company, _linked = asyncio.run(
         _apply_create(
             _NullSession(),
             {"company_name": "Band Co", "employee_count": "420", "company_size": "mid"},
