@@ -815,13 +815,6 @@ async def run_import(
             _persist_counters(job, counters)
             job.last_heartbeat = _utcnow()
             await session.commit()
-            # Drop what this batch loaded so a very large file does not keep
-            # every record in memory at once. The job row is read again so the
-            # next batch still updates the progress the SPA polls.
-            session.expunge_all()
-            job = await session.get(ImportJob, job_id)
-            if job is None:
-                raise ImportError("The import job was removed while it was running")
 
         job.rows_processed = processed
         job.status = "completed"

@@ -57,8 +57,8 @@ take the same job, and running both at the same time is safe.
   saved and are matched again, so nothing is imported twice. The corner is also
   clean: a restart recovers stale jobs at startup (one minute), and the import
   page offers **Resume import** after 90 seconds without a saved row.
-- The row loop frees each batch's objects from memory after it commits, so a very
-  large file does not keep every record in memory at once.
+- The row loop keeps only the mapped row in memory, and reads the raw values of
+  one batch at a time straight from the file, so a big file is not held twice.
 - On a host that suspends an idle instance (Render free), a queued job starts on
   the first poll after the next request wakes the app.
 
