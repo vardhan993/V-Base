@@ -11,7 +11,7 @@ short, ordered, "do this now" version.
 | Piece | URL / ID | Runs on |
 |---|---|---|
 | Frontend (SPA + `/api` proxy Worker) | https://vbasecrm.freebuff.page (production; the older `site-fafe76a2…` URL redirects here), `site-19c554e0…` (preview) | Freebuff Sites Workers |
-| API (FastAPI) | https://vbase-api.onrender.com — service `srv-db8sdemq1p3s7397k7lg` | Render free (oregon) |
+| API (FastAPI) | https://vbase-api.onrender.com — service `srv-dcfihso473hc73aq3i30` | Render free (ohio) |
 | Database | project `aged-butterfly-51121482`, branch `br-divine-darkness-b4txicy6`, role `vbase_app` | Neon free (us-east-2) |
 | Git | https://github.com/vardhan993/V-Base (branch `main`) | GitHub |
 | Keep-alive | `.github/workflows/keep-alive.yml`, cron every 10 min → `/health/ready` | GitHub Actions |
@@ -33,13 +33,13 @@ Rule of thumb: **code lives on GitHub, rows live in Neon, files live nowhere**
 # 1. Trigger a deploy (uses the API key in .local-secrets/render_api_key.txt)
 KEY=$(cat .local-secrets/render_api_key.txt | tr -d '\r\n')
 curl -sS -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
-  https://api.render.com/v1/services/srv-db8sdemq1p3s7397k7lg/deploys \
+  https://api.render.com/v1/services/srv-dcfihso473hc73aq3i30/deploys \
   -d '{"clearCache":"do_not_clear"}'
 # → returns {"id":"dep-…","status":"build_in_progress", ...}; note the id
 
 # 2. Poll until "live" (build ≈ 2 min, migrate + start adds ~1 min)
 curl -sS -H "Authorization: Bearer $KEY" \
-  https://api.render.com/v1/services/srv-db8sdemq1p3s7397k7lg/deploys/<dep-id> \
+  https://api.render.com/v1/services/srv-dcfihso473hc73aq3i30/deploys/<dep-id> \
   | python -c "import json,sys; print(json.load(sys.stdin)['status'])"
 
 # 3. Smoke test (must all pass)

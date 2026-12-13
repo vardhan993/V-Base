@@ -69,8 +69,9 @@ Sources: [Neon pricing](https://neon.com/pricing), [Plans](https://neon.com/docs
 ### Create the database
 
 1. Sign up at <https://neon.com> (no card is requested on the Free plan).
-2. Create a project. Pick the region closest to your Render region (`oregon` in
-   the blueprint below → `aws-us-west-2`).
+2. Create a project. Pick the region closest to your Render region (`ohio` in
+   the blueprint below → `aws-us-east-2`), so API-to-database round trips stay
+   inside one region.
 3. On the project dashboard, open **Connection string** and choose the
    **Pooled connection** variant. It looks like:
 

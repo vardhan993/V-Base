@@ -23,7 +23,10 @@ services:
     name: vbase-api
     runtime: python
     plan: free
-    region: oregon
+    # The Neon database is in aws-us-east-2 (Ohio). Render cannot move a service
+    # between regions, so this service lives in ohio: every database round trip
+    # then stays inside one region instead of crossing the country.
+    region: ohio
     rootDir: backend
     branch: main
     # `autoDeploy: false` keeps production changes deliberate: deploy from the
