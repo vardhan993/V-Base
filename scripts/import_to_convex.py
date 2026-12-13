@@ -24,13 +24,15 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import asyncpg
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / "backend" / ".env"
-BATCH_SIZE = 20
+BATCH_SIZE = 25
+WORKERS = 4
 
 DEFAULT_CONVEX_URL = "https://good-panda-959.convex.cloud"
 
@@ -122,21 +124,29 @@ def upsert(
     mapping: dict[int, str] = {}
     total_created = 0
     total_updated = 0
-    for start in range(0, len(rows), BATCH_SIZE):
-        chunk = rows[start : start + BATCH_SIZE]
-        if dry_run:
-            print(f"  {label}: would send {len(chunk)} rows (batch {start // BATCH_SIZE + 1})")
-            continue
-        result = call_convex(url, path, {"accessKey": key, "rows": chunk})
-        total_created += result["created"]
-        total_updated += result["updated"]
-        for item in result["ids"]:
-            if item.get("legacyId") is not None:
-                mapping[int(item["legacyId"])] = item["id"]
-        print(
-            f"  {label}: {min(start + BATCH_SIZE, len(rows))}/{len(rows)} "
-            f"(new {total_created}, updated {total_updated})"
-        )
+    batches = [rows[start : start + BATCH_SIZE] for start in range(0, len(rows), BATCH_SIZE)]
+    if dry_run:
+        print(f"  {label}: would send {len(rows)} rows in {len(batches)} batches")
+        return mapping
+
+    def send(chunk: list[dict[str, object]]) -> dict[str, object]:
+        return call_convex(url, path, {"accessKey": key, "rows": chunk})
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for result in pool.map(send, batches):
+            done += 1
+            total_created += result["created"]
+            total_updated += result["updated"]
+            for item in result["ids"]:
+                if item.get("legacyId") is not None:
+                    mapping[int(item["legacyId"])] = item["id"]
+            if done % 20 == 0 or done == len(batches):
+                print(
+                    f"  {label}: {done}/{len(batches)} batches "
+                    f"(new {total_created}, updated {total_updated})",
+                    flush=True,
+                )
     if not dry_run:
         print(f"  {label}: done — {total_created} new, {total_updated} updated")
     return mapping

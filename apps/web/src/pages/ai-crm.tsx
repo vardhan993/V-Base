@@ -50,6 +50,8 @@ export function AiCrmPage() {
   const isAdmin = Boolean(useAuthStore((s) => s.user?.is_superuser));
   const [topLeads, setTopLeads] = useState<Lead[]>([]);
   const [quality, setQuality] = useState<QualitySummary | null>(null);
+  // Convex scores a sample of the rows, not every row, so the page says so.
+  const [qualitySampled, setQualitySampled] = useState(false);
   const [dupCount, setDupCount] = useState<number>(0);
   const [dups, setDups] = useState<DupCandidate[]>([]);
   const [reviewContacts, setReviewContacts] = useState<ReviewContact[]>([]);
@@ -80,6 +82,7 @@ export function AiCrmPage() {
         });
         setTopLeads(dashboard.leads || []);
         setQuality(dashboard.quality);
+        setQualitySampled(Boolean((dashboard as { qualitySampled?: boolean }).qualitySampled));
         setTrends(dashboard.trends || []);
         setReviewContacts(dashboard.reviewContacts || []);
         setDups([]);
@@ -285,6 +288,11 @@ export function AiCrmPage() {
               <div className="mt-1 text-sm text-[var(--vbase-slate500)]">
                 {quality?.contacts.total ?? 0} contacts scored
               </div>
+              {qualitySampled && (
+                <div className="mt-1 text-xs text-[var(--vbase-slate500)]">
+                  From the newest rows only
+                </div>
+              )}
             </Link>
             <Link to="/duplicates" className="vbase-card rounded-2xl p-4 hover:shadow-md sm:p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-[var(--vbase-muted)]">Pending duplicates</div>

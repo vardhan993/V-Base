@@ -72,3 +72,35 @@ missing or different, the page gets "Not allowed: missing or wrong access key".
 This key is in the browser bundle, so it is not per-user security. It blocks a
 stranger with only the URL. Add Convex Auth or a signed token from the REST API
 before this data becomes sensitive.
+
+## Build the live site against Convex
+
+`apps/web/.env.local` holds the dev deployment URL, and Vite lets `.env.local`
+win over `.env`. A plain `npm run build` therefore ships the dev URL. Pass the
+production values on the build line so they win:
+
+```bash
+cd apps/web
+VITE_CONVEX_URL=https://good-panda-959.convex.cloud \
+VITE_CONVEX_ACCESS_KEY=<access key> \
+npm run build
+# then deploy dist/ to Freebuff Sites with apps/web/deploy-manifest.json
+```
+
+Check the result before uploading: `grep -rl good-panda-959 dist/assets` must
+find `dist/assets/ai-crm-*.js`, and no file may contain the dev subdomain.
+
+### Data copy
+
+`scripts/import_to_convex.py` reads Neon (`DATABASE_URL`) and writes to the
+deployment with `VBASE_CONVEX_ACCESS_KEY`:
+
+```bash
+DATABASE_URL="$(cat .local-secrets/neon_dsn_asyncpg.txt)" \
+VBASE_CONVEX_ACCESS_KEY=<access key> \
+.venv/Scripts/python.exe scripts/import_to_convex.py
+```
+
+The AI CRM quality card scores the newest 8,000 rows per table, because one
+Convex function may read about 32k documents and this workspace has more
+contacts than that. The page says "From the newest rows only" when this applies.

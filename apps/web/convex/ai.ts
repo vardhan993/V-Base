@@ -12,6 +12,9 @@ import { accessKey, requireAccessKey } from "./auth";
  * Duplicates are not in the Convex schema yet, so `duplicatesAvailable` is
  * false and the page tells the user that review stays on the old backend.
  */
+/** How many rows of each table the quality summary scores. */
+const SAMPLE_SIZE = 8000;
+
 export const dashboard = query({
   args: {
     accessKey,
@@ -40,8 +43,13 @@ export const dashboard = query({
       .map(toApiLead);
 
     // ---- Contact and company quality ------------------------------------
-    const contacts = await ctx.db.query("contacts").collect();
-    const companies = await ctx.db.query("companies").collect();
+    // One function may read at most ~32k documents, and this workspace has
+    // more contacts than that. Score the newest SAMPLE rows per table instead
+    // of failing the whole page; `qualitySampled` tells the client that the
+    // totals describe the sample, not the full table.
+    const contacts = await ctx.db.query("contacts").take(SAMPLE_SIZE);
+    const companies = await ctx.db.query("companies").take(SAMPLE_SIZE);
+    const qualitySampled = contacts.length === SAMPLE_SIZE || companies.length === SAMPLE_SIZE;
     const staleCutOff = Date.now() - 180 * 86_400_000;
     const activeContacts = contacts.filter((row) => !row.isArchived);
     const activeCompanies = companies.filter((row) => !row.isArchived);
@@ -99,6 +107,7 @@ export const dashboard = query({
       trends,
       reviewContacts,
       duplicatesAvailable: false,
+      qualitySampled,
       source: "convex" as const,
     };
   },

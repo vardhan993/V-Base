@@ -205,7 +205,7 @@ export const upsertMany = mutation({
         ids.push({ legacyId: row.legacyId, id: existing._id as unknown as string });
         updated += 1;
       } else {
-        await ctx.db.insert("contacts", {
+        const id = await ctx.db.insert("contacts", {
           ...row,
           fullName: name || undefined,
           dataQualityScore: quality,
