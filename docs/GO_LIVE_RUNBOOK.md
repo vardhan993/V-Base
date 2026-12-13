@@ -10,7 +10,7 @@ short, ordered, "do this now" version.
 
 | Piece | URL / ID | Runs on |
 |---|---|---|
-| Frontend (SPA + `/api` proxy Worker) | https://site-fafe76a2e2c045879621f2a17e8f3493.freebuff.page (production), `site-19c554e0…` (preview) | Freebuff Sites Workers |
+| Frontend (SPA + `/api` proxy Worker) | https://vbasecrm.freebuff.page (production; the older `site-fafe76a2…` URL redirects here), `site-19c554e0…` (preview) | Freebuff Sites Workers |
 | API (FastAPI) | https://vbase-api.onrender.com — service `srv-db8sdemq1p3s7397k7lg` | Render free (oregon) |
 | Database | project `aged-butterfly-51121482`, branch `br-divine-darkness-b4txicy6`, role `vbase_app` | Neon free (us-east-2) |
 | Git | https://github.com/vardhan993/V-Base (branch `main`) | GitHub |
@@ -112,6 +112,7 @@ table, then the rotation steps.
 | `DATABASE_URL` (Neon DSN, app role `vbase_app`) | Render env vars, `backend/.env` (local) | API | password leak, role compromise, quarterly |
 | `SECRET_KEY` (session/cookie signing) | Render env vars, `backend/.env` | API (auth) | leak, or any suspicion of session forgery |
 | `API_ORIGIN` (backend URL for the Worker) | Freebuff Sites secret (preview + production) | Frontend Worker | only if the backend URL changes |
+| `CONVEX_AUTH_SECRET` (signs the Convex sign-in token) | Render env vars; Convex env var `VBASE_CONVEX_AUTH_SECRET` holds the same value (dev and prod) | API signs, Convex verifies | leak; rotating it only forces new tokens (5 min TTL), not new logins |
 | Render API key | `.local-secrets/render_api_key.txt` | deploy automation | leak, or a person leaving the project |
 | Neon API key | `.local-secrets/neon_api_key.txt` | provisioning scripts | leak, or a person leaving the project |
 | `FRONTEND_URL`, `EXTRA_ALLOWED_ORIGINS` | Render env vars | API (CORS/CSRF allow-list) | whenever a frontend URL is added or removed |
