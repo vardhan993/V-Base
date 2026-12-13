@@ -12,6 +12,7 @@ from nexus.core.counts import attach_contact_counts, attach_contact_counts_for_c
 from nexus.core.db import get_session
 from nexus.core.permissions import require_permission
 from nexus.core.quality import company_quality as _company_quality
+from nexus.core.size_band import size_band
 from nexus.database import Company, CompanyTag, Tag
 from nexus.schemas.company import (
     CompanyCreate,
@@ -129,7 +130,12 @@ async def create_company(
     from nexus.api.v1.billing import enforce_record_quota
 
     await enforce_record_quota(session, current_user)
-    company = Company(**body.model_dump(), created_by_id=current_user.id, data_quality_score=_company_quality(body))
+    fields = body.model_dump()
+    # A headcount with no band would leave the Companies by size chart blind to
+    # this row, so fill it here the way the import does.
+    if not fields.get("company_size"):
+        fields["company_size"] = size_band(fields.get("employee_count"))
+    company = Company(**fields, created_by_id=current_user.id, data_quality_score=_company_quality(body))
     session.add(company)
     await session.flush()
     await record_activity(

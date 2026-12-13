@@ -219,6 +219,25 @@ def test_patch_company_touches_only_the_named_field(auth_client):
     assert updated["founded_year"] == created["founded_year"]
 
 
+def test_create_company_fills_the_size_band_from_the_headcount(auth_client):
+    """The Companies by size chart groups on company_size, so create must fill it."""
+    response = auth_client.post("/api/v1/companies", json={"name": "Band Co", "employee_count": 420})
+    assert response.status_code == 201, response.text
+    assert response.json()["company_size"] == "201-500"
+
+    # A size typed by the user is kept.
+    given = auth_client.post(
+        "/api/v1/companies", json={"name": "Band Co 2", "employee_count": 420, "company_size": "mid"}
+    )
+    assert given.status_code == 201, given.text
+    assert given.json()["company_size"] == "mid"
+
+    # No headcount, no band — same as the import.
+    blank = auth_client.post("/api/v1/companies", json={"name": "Band Co 3"})
+    assert blank.status_code == 201, blank.text
+    assert blank.json()["company_size"] is None
+
+
 def test_company_requires_a_name(auth_client):
     assert auth_client.post("/api/v1/companies", json={"industry": "SaaS"}).status_code == 422
 
