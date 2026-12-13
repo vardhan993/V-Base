@@ -1478,27 +1478,23 @@ async def _apply_create(
 
     # Link the contact to an existing company or create one if the import
     # row names a company that does not yet exist in the base.
+    #
+    # No query and no flush here. The caller passes the company it already
+    # found in the bulk-loaded maps, or in the records this run created, so a
+    # miss means the company is new. The relationship is set on the object and
+    # the foreign key is filled at the batch flush; asking the database for a
+    # fresh id per company cost one round trip per company and forced a flush
+    # per row, which is what made a live import slow.
     if contact.company_name:
         if company is None:
-            company = (
-                await session.execute(
-                    select(Company).where(func.lower(Company.name) == contact.company_name.strip().lower()).limit(1)
-                )
-            ).scalar_one_or_none()
-            if not company:
-                company = Company(
-                    name=contact.company_name.strip()[:300],
-                    source="import",
-                    created_by_id=user_id,
-                )
-                company.data_quality_score = _company_quality(company)
-                session.add(company)
-                await session.flush()
-        elif company.id is None:
-            # The company was created earlier in this batch and is still only
-            # in memory; its id is needed for the contact's link.
-            await session.flush()
-        contact.company_id = company.id
+            company = Company(
+                name=contact.company_name.strip()[:300],
+                source="import",
+                created_by_id=user_id,
+            )
+            company.data_quality_score = _company_quality(company)
+            session.add(company)
+        contact.company = company
         contact.company_name = company.name
 
     session.add(contact)
@@ -1509,7 +1505,7 @@ async def _apply_create(
 _MAX_IN_PARAMS = 30_000
 
 
-def _chunked(seq: list[Any], size: int = 400) -> Iterator[list[Any]]:
+def _chunked(seq: list[Any], size: int = 1_000) -> Iterator[list[Any]]:
     for i in range(0, len(seq), size):
         yield seq[i : i + size]
 
