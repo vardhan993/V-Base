@@ -23,6 +23,7 @@ from nexus.core.config import settings
 from nexus.core.db import get_session
 from nexus.core.exceptions import BadRequestError, ImportError
 from nexus.core.phones import canonical_for_matching, normalize_phone
+from nexus.core.size_band import size_band
 from nexus.core.tenancy import organization_scope
 from nexus.database import (
     Company,
@@ -1374,6 +1375,7 @@ async def _apply_create(
     company: Company | None = None,
 ):
     if entity == "company":
+        employees = _coerce_int(normalized.get("employee_count"))
         company = Company(
             name=(normalized.get("company_name") or "Unknown Company")[:300],
             website=normalized.get("website"),
@@ -1381,8 +1383,10 @@ async def _apply_create(
             linkedin_url=normalized.get("linkedin_url"),
             industry=normalized.get("industry"),
             sub_industry=normalized.get("sub_industry"),
-            employee_count=_coerce_int(normalized.get("employee_count")),
-            company_size=normalized.get("company_size"),
+            employee_count=employees,
+            # A row that gives a headcount but no band still feeds the
+            # Companies by size chart, which groups on this column.
+            company_size=normalized.get("company_size") or size_band(employees),
             country=normalized.get("country"),
             state=normalized.get("state"),
             city=normalized.get("city"),

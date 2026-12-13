@@ -64,6 +64,7 @@ from nexus.api.v1.import_ import (
 )
 from nexus.core.config import settings
 from nexus.core.db import session_scope
+from nexus.core.size_band import size_band
 from nexus.database import Company, Contact
 
 logger = logging.getLogger("vbase.etl")
@@ -417,17 +418,6 @@ PHASES_BY_KIND: dict[Kind, tuple[Phase, ...]] = {
     "leads": ("companies", "contacts"),
 }
 
-#: Matches the company-size buckets the Companies filter and the
-#: companies-by-size chart group on.
-_SIZE_BANDS: tuple[tuple[int, str], ...] = (
-    (10, "1-10"),
-    (50, "11-50"),
-    (200, "51-200"),
-    (500, "201-500"),
-    (1000, "501-1000"),
-)
-
-
 @dataclass(frozen=True)
 class FileSpec:
     """A recognised file: its own path, its own exact columns, its own kind."""
@@ -500,16 +490,7 @@ def _split_name(full_name: str | None) -> tuple[str | None, str | None]:
     return parts[0], " ".join(parts[1:])
 
 
-def _size_band(employees: int | None) -> str | None:
-    """Derive the UI's size bucket from a headcount."""
-    if employees is None:
-        return None
-    if employees <= 0:
-        return None
-    for ceiling, label in _SIZE_BANDS:
-        if employees <= ceiling:
-            return label
-    return "1000+"
+
 
 
 def _year(value: Any) -> int | None:
@@ -585,7 +566,7 @@ def _company_from_wide(row: dict[str, Any], source: str) -> dict[str, Any]:
         "domain": _clean_domain(website),
         "industry": _text(row, "Industry"),
         "employee_count": employees,
-        "company_size": _size_band(employees),
+        "company_size": size_band(employees),
         "city": _text(row, "City"),
         "country": _text(row, "Country"),
         "technologies": _as_list(row.get("Technologies")),
@@ -628,7 +609,7 @@ def _company_from_companies(row: dict[str, Any], source: str) -> dict[str, Any]:
         "domain": _clean_domain(website),
         "industry": _text(row, "Industry"),
         "employee_count": employees,
-        "company_size": _size_band(employees),
+        "company_size": size_band(employees),
         "city": _text(row, "City"),
         "country": _text(row, "Country"),
         "technologies": _as_list(row.get("Technologies")),
@@ -682,7 +663,7 @@ def _company_from_research(row: dict[str, Any], source: str) -> dict[str, Any]:
         "domain": domain,
         "industry": _text(row, "Company Industry"),
         "employee_count": employees,
-        "company_size": _size_band(employees),
+        "company_size": size_band(employees),
         "city": _text(row, "Company City"),
         "state": _text(row, "Company State"),
         "country": _text(row, "Company Country"),
