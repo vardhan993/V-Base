@@ -1314,7 +1314,10 @@ function PlanStat({ label, value, tone }: { label: string; value: number; tone?:
 // Step 5 — running with live progress
 // ---------------------------------------------------------------------------
 
-const ACTIVE_IMPORT_STATUSES = ["queued", "pending", "running"];
+// A job is finished only at these end statuses. Every other status — including
+// the pre-run ones such as "mapped" that the page can read in the moment
+// between opening the step and the queue starting the run — keeps polling.
+const FINISHED_IMPORT_STATUSES = ["completed", "failed", "undone"];
 
 function RunningStep({
   jobId,
@@ -1363,7 +1366,7 @@ function RunningStep({
             const seconds = (now - first.t) / 1000;
             if (seconds >= 3) setRate(Math.max((rows - first.rows) / seconds, 0));
           }
-          if (data.status && !ACTIVE_IMPORT_STATUSES.includes(data.status)) {
+          if (data.status && FINISHED_IMPORT_STATUSES.includes(data.status)) {
             // The job finishes in the background, not in the request that
             // started it, so the page loads the final counters itself.
             if (onFinished) {
