@@ -7,7 +7,9 @@ variable and two SQLAlchemy events apply it:
 
 * ``do_orm_execute`` adds ``with_loader_criteria`` to every ORM SELECT, ORM
   UPDATE and ORM DELETE, which also covers lazy loads and relationship queries
-  inside the same session;
+  inside the same session, and adds an ``organization_id`` clause by hand for a
+  tenant table the statement names directly (``Model.__table__`` in a join, a
+  count's ``select_from``, or a bulk Core DELETE);
 * ``before_flush`` stamps ``organization_id`` on newly added rows.
 
 ``session.execute(select(Model))``, ``session.get(Model, id)`` and
@@ -25,10 +27,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import Table, event
 from sqlalchemy.orm import Session, with_loader_criteria
+from sqlalchemy.sql.selectable import Alias, Join
 
 from nexus.database.crm_models import (
     Activity,
@@ -188,6 +192,97 @@ def _organization_criteria(model: Any, organization_id: int) -> Any:
     return with_loader_criteria(model, _condition, include_aliases=True)
 
 
+#: Membership test for the models a statement may mention.
+_TENANT_MODEL_SET = frozenset(TENANT_MODELS)
+
+#: The same tables as ``TENANT_MODELS``, by name, for statements that name a
+#: table directly instead of a mapped class.
+_TENANT_TABLE_NAMES = frozenset(model.__table__.name for model in TENANT_MODELS)
+
+
+@lru_cache(maxsize=1024)
+def _criteria_for(organization_id: int, models: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Criteria for one organization and one set of models, built once.
+
+    Reusing the option objects keeps SQLAlchemy's compiled-statement cache
+    stable; building about 50 new options per statement made every query — and
+    therefore every import row — several times slower than it needed to be.
+    """
+    return tuple(_organization_criteria(model, organization_id) for model in models)
+
+
+def _named_tables(element: Any, found: set[Any]) -> None:
+    """Collect the tables a statement names directly, looking through joins.
+
+    A table used on its own — ``select_from(Model.__table__)``,
+    ``delete(Model.__table__)`` — is Core, not an ORM entity, so
+    ``with_loader_criteria`` leaves it alone. Those tables get an explicit
+    ``organization_id`` clause in ``_filter_named_tables``. A table inside a
+    nested SELECT or subquery is not reachable from the outer statement and is
+    filtered when that inner statement runs.
+    """
+    if isinstance(element, Table):
+        found.add(element)
+    elif isinstance(element, Join):
+        _named_tables(element.left, found)
+        _named_tables(element.right, found)
+    elif isinstance(element, Alias) and isinstance(element.element, Table):
+        found.add(element)
+
+
+@lru_cache(maxsize=1)
+def _secondary_table_names() -> frozenset[str]:
+    """Tables used as a relationship's ``secondary`` (many-to-many link tables).
+
+    The ORM inserts those link rows itself, so they are not stamped through
+    ``before_flush`` and their ``organization_id`` is NULL. A relationship load
+    filters the parent table; adding a clause for the link table as well would
+    hide every link row.
+    """
+    names: set[str] = set()
+    for model in TENANT_MODELS:
+        for relationship in model.__mapper__.relationships:
+            secondary = relationship.secondary
+            for side in (secondary,) if not isinstance(secondary, Join) else (
+                secondary.left,
+                secondary.right,
+            ):
+                if isinstance(side, Table):
+                    names.add(side.name)
+    return frozenset(names)
+
+
+def _filter_named_tables(
+    statement: Any, organization_id: int, mapped: frozenset[str], in_orm_load: bool
+) -> Any:
+    """Add ``organization_id`` clauses for tenant tables the statement names.
+
+    ``mapped`` holds the tables already covered by a loader criterion; adding a
+    second clause for them would only make every query longer. ``in_orm_load``
+    marks a statement that also loads an entity, which is how relationship
+    queries look; their link tables are left alone (see
+    ``_secondary_table_names``).
+    """
+    tables: set[Any] = set()
+    if statement.is_dml:
+        target = getattr(statement, "table", None)
+        if target is not None:
+            _named_tables(target, tables)
+    else:
+        for element in statement.get_final_froms():
+            _named_tables(element, tables)
+
+    def _base_name(table: Any) -> str:
+        return table.element.name if isinstance(table, Alias) else table.name
+
+    secondary = _secondary_table_names() if in_orm_load else frozenset()
+    for table in sorted(tables, key=_base_name):
+        name = _base_name(table)
+        if name in _TENANT_TABLE_NAMES and name not in mapped and name not in secondary:
+            statement = statement.where(table.c.organization_id == organization_id)
+    return statement
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _scope_statement(execute_state: Any) -> None:
     # SELECT covers reads; UPDATE and DELETE cover bulk writes, which otherwise
@@ -197,9 +292,24 @@ def _scope_statement(execute_state: Any) -> None:
     organization_id = _current_organization.get()
     if organization_id is None:
         return
-    execute_state.statement = execute_state.statement.options(
-        *(_organization_criteria(model, organization_id) for model in TENANT_MODELS)
+    # Only the models this statement actually touches get a criterion, which is
+    # much cheaper than filtering every tenant model on every statement.
+    models = tuple(
+        sorted(({m.class_ for m in execute_state.all_mappers} & _TENANT_MODEL_SET), key=lambda c: c.__name__)
     )
+    # No model came back (for example ``select(func.count()).select_from(Model)``).
+    # Fall back to every tenant model so a statement is never left unfiltered.
+    statement = execute_state.statement.options(
+        *_criteria_for(organization_id, models or TENANT_MODELS)
+    )
+    # A Core statement names its tables, not entities. An ORM statement can name
+    # one too, next to an entity (``select(Model).join(Other.__table__)``), so
+    # both get the table pass; the ORM bulk UPDATE/DELETE already has the
+    # entity criterion and does not need it.
+    if execute_state.is_select or not execute_state.is_orm_statement:
+        mapped = frozenset(model.__table__.name for model in models)
+        statement = _filter_named_tables(statement, organization_id, mapped, bool(models))
+    execute_state.statement = statement
 
 
 @event.listens_for(Session, "before_flush")
