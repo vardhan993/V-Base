@@ -46,6 +46,34 @@ def _map(client, job_id: int) -> None:
     assert response.status_code == 200, response.text
 
 
+def _set_running_with_old_heartbeat(job_id: int, minutes: int = 10) -> None:
+    """Leave a job ``running`` with a heartbeat a dead process would have left."""
+
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from nexus.database import ImportJob
+
+    async def run() -> None:
+        url, connect_args = build_connect_args(TEST_DATABASE_URL)
+        engine = create_async_engine(url, connect_args=connect_args, poolclass=NullPool)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    update(ImportJob)
+                    .where(ImportJob.id == job_id)
+                    .values(
+                        status="running",
+                        last_heartbeat=datetime.now(UTC) - timedelta(minutes=minutes),
+                    )
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
 def _run_one_queued_job() -> bool:
     """Run the shared runner on its own engine, like the CLI worker would."""
 
@@ -104,6 +132,36 @@ def test_a_queued_job_runs_from_the_queue(auth_client):
 
     listed = auth_client.get("/api/v1/contacts", params={"page_size": 10, "stage": "New"})
     assert listed.status_code == 200, listed.text
+
+
+def test_a_stalled_import_can_be_queued_again(auth_client):
+    """A run whose process restarted is put back in the queue, not stuck forever."""
+    job_id = _upload(auth_client, rows=2)
+    _map(auth_client, job_id)
+    assert auth_client.post(f"/api/v1/import/queue/{job_id}").status_code == 202
+
+    _set_running_with_old_heartbeat(job_id)
+    again = auth_client.post(f"/api/v1/import/queue/{job_id}")
+    assert again.status_code == 202, again.text
+    assert again.json()["queued"] is True
+    assert again.json()["status"] == "queued"
+
+    # While it is queued a second press changes nothing.
+    third = auth_client.post(f"/api/v1/import/queue/{job_id}")
+    assert third.status_code == 202, third.text
+    assert third.json()["queued"] is False
+
+
+def test_progress_reports_elapsed_and_time_left(auth_client):
+    """The page shows time remaining from these two fields."""
+    job_id = _upload(auth_client, rows=2)
+    _map(auth_client, job_id)
+    assert auth_client.post(f"/api/v1/import/run/{job_id}").status_code == 200
+
+    body = auth_client.get(f"/api/v1/import/progress/{job_id}").json()
+    assert body["status"] == "completed"
+    assert isinstance(body["elapsed_seconds"], (int, float))
+    assert body["eta_seconds"] is None  # nothing left to do
 
 
 def test_queue_is_visible_in_history(auth_client):

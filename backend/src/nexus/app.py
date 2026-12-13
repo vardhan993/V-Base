@@ -43,7 +43,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         automation_task = asyncio.create_task(_automation_poll_loop())
     if settings.import_poll_enabled:
         try:
-            await recover_stale_imports()
+            # A job that was running when this process restarted has a stale
+            # heartbeat within a minute, so it is picked up again quickly and
+            # finishes without the user doing anything.
+            await recover_stale_imports(stale_minutes=1)
         except Exception:
             logger.exception("Stale import recovery failed at startup")
     import_task: asyncio.Task | None = None

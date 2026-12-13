@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -498,16 +499,19 @@ async def run_import(
 
     # Preload every matching candidate in a handful of bulk queries — the run
     # must not do 2+ sequential queries per row or large files take minutes.
-    plan_rows: list[tuple[int, tuple[str, Any], dict[str, Any]]] = []
+    # Only the normalized row is kept: the raw row is rebuilt from the frame
+    # for the batch being written, so a big file is not held twice in memory.
+    columns = list(df.columns)
+    plan_rows: list[tuple[int, tuple[str, Any]]] = []
     for idx, row in df.iterrows():
-        raw_row = {str(col): _coerce_value(row[col]) for col in df.columns}
+        raw_row = {str(col): _coerce_value(row[col]) for col in columns}
         normalized = _normalize_row(raw_row, job.mapping or {})
-        plan_rows.append((idx, ("row", normalized) if normalized else ("inv", {}), raw_row))
+        plan_rows.append((idx, ("row", normalized) if normalized else ("inv", {})))
     contact_email_map, contact_name_map, contact_fl_map = await _bulk_load_contacts(
-        session, [(idx, e) for idx, e, _ in plan_rows]
+        session, [(idx, e) for idx, e in plan_rows]
     )
     company_domain_map, company_name_map = await _bulk_load_companies(
-        session, [(idx, e) for idx, e, _ in plan_rows]
+        session, [(idx, e) for idx, e in plan_rows]
     )
     custom_fields_map = await _bulk_load_custom_fields(session)
 
@@ -545,7 +549,7 @@ async def run_import(
     # Custom-field value state for rows matched against PRE-EXISTING records.
     contact_ids: set[int] = set()
     company_ids: set[int] = set()
-    for _idx, (tag, normalized), _raw in plan_rows:
+    for _idx, (tag, normalized) in plan_rows:
         if tag != "row":
             continue
         _entity = "company" if _looks_like_company(normalized) else (
@@ -767,11 +771,19 @@ async def run_import(
         # and not a lost batch.
         for start in range(0, len(plan_rows), _FLUSH_EVERY):
             batch = plan_rows[start : start + _FLUSH_EVERY]
+            # Raw values for just this batch, read the same way the planner
+            # read them (so types are unchanged). Only one batch of raw rows
+            # is in memory at a time.
+            raw_rows = {
+                idx: {str(col): _coerce_value(row[col]) for col in columns}
+                for idx, row in df.iloc[start : start + _FLUSH_EVERY].iterrows()
+            }
             snapshot = _new_records_snapshot()
             outcomes: list[tuple[int, tuple[str, Any], dict[str, Any], dict[str, Any]]] = []
             try:
                 async with session.begin_nested():
-                    for idx, (tag, normalized), raw_row in batch:
+                    for idx, (tag, normalized) in batch:
+                        raw_row = raw_rows[idx]
                         outcomes.append((idx, (tag, normalized), raw_row, await _apply_row(tag, normalized)))
                     await session.flush()
             except Exception:
@@ -780,7 +792,8 @@ async def run_import(
                 logger.info("Import batch at row %s was rejected; retrying row by row", start)
                 _restore_new_records(snapshot)
                 outcomes = []
-                for idx, (_tag, normalized), raw_row in batch:
+                for idx, (_tag, normalized) in batch:
+                    raw_row = raw_rows[idx]
                     entity = (
                         "company"
                         if _looks_like_company(normalized)
@@ -802,6 +815,13 @@ async def run_import(
             _persist_counters(job, counters)
             job.last_heartbeat = _utcnow()
             await session.commit()
+            # Drop what this batch loaded so a very large file does not keep
+            # every record in memory at once. The job row is read again so the
+            # next batch still updates the progress the SPA polls.
+            session.expunge_all()
+            job = await session.get(ImportJob, job_id)
+            if job is None:
+                raise ImportError("The import job was removed while it was running")
 
         job.rows_processed = processed
         job.status = "completed"
@@ -882,7 +902,16 @@ async def queue_import(
     if not job.mapping:
         raise BadRequestError("Map the columns before queueing this import")
     if job.status in ("queued", "running"):
-        return {"job_id": job.id, "status": job.status, "queued": False, "message": "This import is already in progress"}
+        # A run whose heartbeat has stopped is stalled: the process that was
+        # running it restarted. It is put back in the queue instead of being
+        # reported as in progress forever. Rows already committed stay saved
+        # and are matched again on the retry, so nothing is imported twice.
+        stalled = job.status == "running" and (
+            job.last_heartbeat is None
+            or _utcnow() - job.last_heartbeat > timedelta(seconds=90)
+        )
+        if not stalled:
+            return {"job_id": job.id, "status": job.status, "queued": False, "message": "This import is already in progress"}
 
     job.status = "queued"
     job.error_summary = None
@@ -896,16 +925,37 @@ async def queue_import(
         metadata={"strategy": job.strategy, "update_mode": job.update_mode},
     )
     await session.commit()
-    # The in-process import loop (IMPORT_POLL_ENABLED, every 2s by default) or a
-    # separate worker claims this job. It is deliberately not started inside
-    # this request: the caller gets 202 while the job is still ``queued``, which
-    # is the contract the history and progress endpoints show.
+    # Start it now instead of waiting for the next poll tick. The claim is
+    # FOR UPDATE SKIP LOCKED, so the poll loop and this task cannot both run it.
+    # The caller still gets 202 at once and follows progress by polling.
+    if settings.import_poll_enabled:
+        _start_queued_import(job.id)
     return {
         "job_id": job.id,
         "status": job.status,
         "queued": True,
         "message": "Queued. Progress is available from /import/progress/{id}.",
     }
+
+
+#: Tasks started by ``POST /import/queue`` so they are not garbage collected
+#: while they run. Each one removes itself when it finishes.
+_QUEUED_IMPORT_TASKS: set[asyncio.Task] = set()
+
+
+def _start_queued_import(job_id: int) -> None:
+    """Run a just-queued job in this process without making the caller wait."""
+    from nexus.core.import_queue import process_one
+
+    async def _run() -> None:
+        try:
+            await process_one(job_id=job_id)
+        except Exception:  # noqa: BLE001 - the queue loop reports its own failures
+            logger.exception("Queued import %s failed to start", job_id)
+
+    task = asyncio.create_task(_run())
+    _QUEUED_IMPORT_TASKS.add(task)
+    task.add_done_callback(_QUEUED_IMPORT_TASKS.discard)
 
 
 async def execute_queued_job(session: AsyncSession, job: ImportJob) -> dict[str, Any]:
@@ -939,6 +989,15 @@ async def import_progress(
     by_status = {row[0]: row[1] for row in (await session.execute(stmt)).fetchall()}
     total = job.rows_total or 0
     processed = job.rows_processed or 0
+    elapsed = 0.0
+    if job.started_at is not None:
+        end = job.finished_at or _utcnow()
+        elapsed = max((end - job.started_at).total_seconds(), 0.0)
+    # Time left, from the average speed of this run so far. Zero until the
+    # first batch is saved; the page shows "estimating" until then.
+    eta = None
+    if job.status == "running" and processed > 0 and total > processed and elapsed > 0:
+        eta = round((total - processed) * (elapsed / processed), 1)
     return {
         "job_id": job.id,
         "status": job.status,
@@ -946,8 +1005,11 @@ async def import_progress(
         "rows_processed": processed,
         "percent": round((processed / total) * 100, 1) if total else 0.0,
         "by_status": by_status,
+        "elapsed_seconds": round(elapsed, 1),
+        "eta_seconds": eta,
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "last_heartbeat": job.last_heartbeat.isoformat() if job.last_heartbeat else None,
         "error_summary": job.error_summary,
     }
 

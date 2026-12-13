@@ -168,14 +168,20 @@ class Settings(BaseSettings):
     #: --- Import queue ----------------------------------------------------
     #: A spreadsheet at or above this many rows is queued instead of run inside
     #: the browser's request, so the request does not hit a proxy timeout. The
-    #: SPA reads the value from /import/options; the API does not switch modes
-    #: on its own, because a caller may still ask for the synchronous run.
-    import_queue_threshold_rows: int = 500
+    #: default is 1: every import is queued, because a synchronous run on a slow
+    #: host can still be cut off part-way by a proxy or a restart, while a queued
+    #: job is saved in batches and resumes. The SPA reads the value from
+    #: /import/options; the API does not switch modes on its own, because a
+    #: caller may still ask for the synchronous run.
+    import_queue_threshold_rows: int = 1
     #: Run queued imports inside the API process. On by default so a queued job
     #: is never stranded on a host without a separate worker service. Two
     #: runners are safe: jobs are claimed with FOR UPDATE SKIP LOCKED.
     import_poll_enabled: bool = True
     import_poll_seconds: int = 2
+    #: Minutes without a heartbeat before a ``running`` import is treated as
+    #: stalled (its process restarted) and put back in the queue.
+    import_stale_minutes: int = 2
     #: Jobs one poll pass may run before it yields to web traffic.
     import_batch_size: int = 10
 

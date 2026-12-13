@@ -1,19 +1,20 @@
 # Imports: when a file is queued, and what runs it
 
-A small file runs inside the browser's request. A large file is **queued**: the
-API answers at once, a runner does the work in the background, and the import page
-keeps showing live progress.
+Every import is **queued** by default: the API answers at once, a runner does the
+work in the background, and the import page keeps showing live progress and the
+time remaining. A request that waits for a large file can be cut off part-way by a
+proxy or a restart; a queued job is saved in batches and picks up again.
 
 ## Where the split happens
 
 | Rows in the file | What the import page does |
 |---|---|
-| below `IMPORT_QUEUE_THRESHOLD_ROWS` (default **2000**) | `POST /import/run/{id}` — runs in the request, answer is the final summary |
-| at or above the threshold | `POST /import/queue/{id}` — job marked `queued`, the page polls `/import/progress/{id}` until it finishes |
+| at or above `IMPORT_QUEUE_THRESHOLD_ROWS` (default **1**) | `POST /import/queue/{id}` — job marked `queued`, started at once, and the page polls `/import/progress/{id}` until it finishes |
+| below the threshold | `POST /import/run/{id}` — runs in the request, answer is the final summary |
 
 The threshold comes from the API (`GET /import/options` → `queue_threshold_rows`),
-so the two sides cannot disagree. Set `IMPORT_QUEUE_THRESHOLD_ROWS=0` to queue
-every import, or a very large number to always run in the request.
+so the two sides cannot disagree. Raise it to run smaller files inside the
+request, or set it to `1` to queue every import.
 
 Both paths use the same row loop (`/import/run`), the same mapping, the same
 duplicate handling, the same per-row savepoints and the same error report. The
@@ -25,9 +26,11 @@ Two runners exist. Both claim a job with `FOR UPDATE SKIP LOCKED`, so they never
 take the same job, and running both at the same time is safe.
 
 1. **Inside the API process (default).** `app.lifespan` starts a poll loop when
-   `IMPORT_POLL_ENABLED=true`. Every `IMPORT_POLL_SECONDS` (default 15) it runs up
-   to `IMPORT_BATCH_SIZE` (default 5) queued jobs. This is what makes the queue
-   work on the hosted free instance, which has no separate worker service.
+   `IMPORT_POLL_ENABLED=true`. Every `IMPORT_POLL_SECONDS` (default 2) it runs up
+   to `IMPORT_BATCH_SIZE` (default 10) queued jobs. Queueing a job also starts it
+   at once in that same process, so the first batch lands in about a second.
+   This is what makes the queue work on the hosted free instance, which has no
+   separate worker service.
 
 2. **As its own process.** Run this when you want imports off the web process:
 
@@ -48,9 +51,14 @@ take the same job, and running both at the same time is safe.
   the error report and the run continues.
 - Rows are committed every 25 rows, and the job row carries the counters, so the
   progress page and the history page stay correct while the run continues.
-- If a runner dies, the job stays `running` with the counters it reached. Rows
-  committed before the crash stay saved. Queueing the job again is refused while
-  it is `queued` or `running`.
+- A run that stops saving rows keeps its `running` status and its counters, but
+  its heartbeat goes stale. After `IMPORT_STALE_MINUTES` (default 2) the job is
+  put back in the queue and finishes on its own; rows saved before the stop stay
+  saved and are matched again, so nothing is imported twice. The corner is also
+  clean: a restart recovers stale jobs at startup (one minute), and the import
+  page offers **Resume import** after 90 seconds without a saved row.
+- The row loop frees each batch's objects from memory after it commits, so a very
+  large file does not keep every record in memory at once.
 - On a host that suspends an idle instance (Render free), a queued job starts on
   the first poll after the next request wakes the app.
 
@@ -58,10 +66,11 @@ take the same job, and running both at the same time is safe.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `IMPORT_QUEUE_THRESHOLD_ROWS` | `2000` | File size at which the page queues instead of waiting |
+| `IMPORT_QUEUE_THRESHOLD_ROWS` | `1` | File size at which the page queues instead of waiting |
 | `IMPORT_POLL_ENABLED` | `true` | Run queued imports inside the API process |
-| `IMPORT_POLL_SECONDS` | `15` | How often that loop looks for queued jobs |
-| `IMPORT_BATCH_SIZE` | `5` | Jobs one poll pass may run |
+| `IMPORT_POLL_SECONDS` | `2` | How often that loop looks for queued jobs |
+| `IMPORT_BATCH_SIZE` | `10` | Jobs one poll pass may run |
+| `IMPORT_STALE_MINUTES` | `2` | Minutes without a heartbeat before a run is queued again |
 
 ## Checking it yourself
 
@@ -73,4 +82,6 @@ python -m nexus.commands.import_worker --limit 1
 ```
 
 `GET /import/progress/{id}` returns `status`, `rows_processed`, `rows_total`,
-`percent` and per-status counts for the same job the UI shows.
+`percent`, `elapsed_seconds`, `eta_seconds`, `last_heartbeat` and per-status
+counts for the same job the UI shows. The import page turns `elapsed_seconds`
+and the measured row rate into the time remaining it displays.

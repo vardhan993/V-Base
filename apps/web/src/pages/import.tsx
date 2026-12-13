@@ -118,6 +118,9 @@ interface ProgressResult {
   percent: number;
   by_status: Record<string, number>;
   error_summary: string | null;
+  elapsed_seconds?: number;
+  eta_seconds?: number | null;
+  last_heartbeat?: string | null;
 }
 
 interface CustomFieldDef {
@@ -164,6 +167,16 @@ function fmtValue(value: unknown): string {
 
 function humanize(field: string) {
   return field.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function fmtDuration(seconds: number) {
+  const s = Math.max(Math.round(seconds), 0);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  if (m < 60) return rest ? `${m}m ${rest}s` : `${m}m`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,12 +316,13 @@ export function ImportPage() {
     }
   };
 
-  // Large files are queued: the request returns at once and the background
-  // runner does the work, so a proxy timeout cannot cut the import in half.
-  const queueThreshold = options?.queue_threshold_rows ?? 2000;
+  // Runs are queued: the request returns at once and the background runner
+  // does the work, so a proxy timeout or a restart cannot cut the import in
+  // half. The page follows the saved progress until the job finishes.
+  const queueThreshold = options?.queue_threshold_rows ?? 1;
   const willQueue = (plan?.rows_total ?? 0) >= queueThreshold;
 
-  const onQueuedFinished = useCallback((summary: JobSummary) => {
+  const onJobFinished = useCallback((summary: JobSummary) => {
     setQueued(false);
     setResult(summary);
     setStep("done");
@@ -327,7 +341,7 @@ export function ImportPage() {
       try {
         await api.post(`/import/queue/${upload.job_id}`);
         toast(
-          `${(plan?.rows_total ?? 0).toLocaleString()} rows queued — the background worker will run this import`,
+          `${(plan?.rows_total ?? 0).toLocaleString()} rows queued — the import runs in the background`,
           "success"
         );
       } catch (e: any) {
@@ -340,6 +354,8 @@ export function ImportPage() {
       return;
     }
 
+    // Small files still run inside the request. The page also follows the
+    // saved progress, so a dropped request cannot leave it spinning.
     setQueued(false);
     try {
       const summary = await api.post<JobSummary>(`/import/run/${upload.job_id}`, undefined, {
@@ -352,8 +368,9 @@ export function ImportPage() {
         "success"
       );
     } catch (e: any) {
-      toast(e?.data?.detail || e?.message || "Import failed and was rolled back", "error");
-      setStep("review");
+      // Keep the page on the progress view: the poller reports the real
+      // outcome, and the Resume button re-queues the job if it stopped.
+      toast(e?.data?.detail || e?.message || "The import request ended — checking the run", "error");
     }
   };
 
@@ -470,7 +487,8 @@ export function ImportPage() {
         <RunningStep
           jobId={upload.job_id}
           queued={queued}
-          onFinished={queued ? onQueuedFinished : undefined}
+          onFinished={onJobFinished}
+          onBack={() => setStep("review")}
         />
       )}
 
@@ -1302,16 +1320,27 @@ function RunningStep({
   jobId,
   queued,
   onFinished,
+  onBack,
 }: {
   jobId: number;
   queued: boolean;
   onFinished?: (job: JobSummary) => void;
+  onBack?: () => void;
 }) {
   const [progress, setProgress] = useState<ProgressResult | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [rate, setRate] = useState(0);
+  const [stalled, setStalled] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  // Timestamps of recent row counts, so the time left comes from how fast this
+  // run is really going instead of a fixed guess.
+  const samples = useRef<{ t: number; rows: number }[]>([]);
+  const lastRows = useRef(0);
+  const lastChange = useRef(Date.now());
 
   useEffect(() => {
     const startedAt = Date.now();
+    lastChange.current = startedAt;
     const timer = window.setInterval(() => setElapsed(Math.round((Date.now() - startedAt) / 1000)), 1000);
     let cancelled = false;
 
@@ -1321,9 +1350,22 @@ function RunningStep({
           const data = await api.get<ProgressResult>(`/import/progress/${jobId}`);
           if (cancelled) return;
           setProgress(data);
+          const now = Date.now();
+          const rows = data.rows_processed ?? 0;
+          if (rows !== lastRows.current) {
+            lastRows.current = rows;
+            lastChange.current = now;
+            setStalled(false);
+          }
+          if (rows > 0) {
+            samples.current = [...samples.current, { t: now, rows }].slice(-20);
+            const first = samples.current[0];
+            const seconds = (now - first.t) / 1000;
+            if (seconds >= 3) setRate(Math.max((rows - first.rows) / seconds, 0));
+          }
           if (data.status && !ACTIVE_IMPORT_STATUSES.includes(data.status)) {
-            // A queued job finishes on the worker, not in the request that
-            // queued it, so the page loads the final counters itself.
+            // The job finishes in the background, not in the request that
+            // started it, so the page loads the final counters itself.
             if (onFinished) {
               const summary = await api.get<JobSummary>(`/import/${jobId}`).catch(() => null);
               if (summary && !cancelled) onFinished(summary);
@@ -1331,7 +1373,7 @@ function RunningStep({
             return;
           }
         } catch {
-          /* transient — keep polling while the transaction commits */
+          /* transient — keep polling while a batch commits */
         }
         await new Promise((r) => window.setTimeout(r, 700));
       }
@@ -1344,8 +1386,35 @@ function RunningStep({
     };
   }, [jobId, onFinished]);
 
+  // A run that saved nothing for 90 seconds is reported, so the page never
+  // waits forever without saying so.
+  useEffect(() => {
+    const check = window.setInterval(() => {
+      setStalled((Date.now() - lastChange.current) / 1000 > 90);
+    }, 5000);
+    return () => window.clearInterval(check);
+  }, []);
+
+  const resume = async () => {
+    setResuming(true);
+    try {
+      const res = await api.post<{ queued: boolean; message: string }>(`/import/queue/${jobId}`);
+      toast(res?.message || "Import queued again", "success");
+      lastChange.current = Date.now();
+      setStalled(false);
+    } catch (e: any) {
+      toast(e?.data?.detail || e?.message || "Could not restart this import", "error");
+    } finally {
+      setResuming(false);
+    }
+  };
+
   const percent = progress?.percent ?? 0;
-  const stillWaiting = queued && (!progress || progress.status === "queued");
+  const total = progress?.rows_total ?? 0;
+  const done = progress?.rows_processed ?? 0;
+  const stillWaiting = !progress || progress.status === "queued" || (done === 0 && !!progress);
+  const measuredLeft = rate > 0 && total > done ? Math.round((total - done) / rate) : null;
+  const left = measuredLeft ?? (typeof progress?.eta_seconds === "number" ? Math.round(progress.eta_seconds) : null);
 
   return (
     <div className="vbase-card flex flex-col items-center gap-4 p-12 text-center">
@@ -1354,21 +1423,19 @@ function RunningStep({
       </div>
       <div>
         <h2 className="text-lg font-semibold text-[var(--vbase-slate800)]">
-          {stillWaiting ? "Queued for the background worker" : "Importing rows"}
+          {stillWaiting ? "Reading the file and preparing rows" : "Importing rows"}
         </h2>
         <p className="mt-1 text-sm text-[var(--vbase-slate500)]">
           {queued
-            ? "The worker picks this import up in the background and saves each batch, so leaving this page does not stop it. Progress is saved — open History to come back to it."
-            : "Rows are applied one by one and saved in batches. Bad rows are flagged in the error report instead of stopping the run."}
+            ? "The import runs in the background and saves each batch, so leaving this page does not stop it. Progress is saved — open History to come back to it."
+            : "Rows are applied in batches. Bad rows are flagged in the error report instead of stopping the run."}
         </p>
       </div>
 
-      {progress && (
-        <p className="text-3xl font-semibold text-[var(--vbase-indigo)] tabular-nums">
-          {(progress.by_status?.added ?? 0).toLocaleString()}
-          <span className="ml-2 text-sm font-normal text-[var(--vbase-slate500)]">added so far</span>
-        </p>
-      )}
+      <p className="text-3xl font-semibold text-[var(--vbase-indigo)] tabular-nums">
+        {(progress?.by_status?.added ?? 0).toLocaleString()}
+        <span className="ml-2 text-sm font-normal text-[var(--vbase-slate500)]">added so far</span>
+      </p>
 
       <div className="w-full max-w-lg">
         <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--vbase-bg-alt)]">
@@ -1377,16 +1444,25 @@ function RunningStep({
             style={{ width: `${Math.max(percent, 4)}%` }}
           />
         </div>
-        <div className="mt-2 flex items-center justify-between text-xs text-[var(--vbase-slate500)]">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--vbase-slate500)]">
           <span>
-            {progress
-              ? stillWaiting
-                ? "waiting for the worker…"
-                : `${progress.rows_processed} of ${progress.rows_total} rows`
-              : "waiting for the first row…"}
+            {progress && !stillWaiting
+              ? `${done.toLocaleString()} of ${total.toLocaleString()} rows (${percent}%)`
+              : progress
+              ? "no row saved yet"
+              : "waiting for the first progress report…"}
           </span>
-          <span>{elapsed}s elapsed</span>
+          <span>{fmtDuration(elapsed)} elapsed</span>
         </div>
+        <p className="mt-1 text-sm font-medium text-[var(--vbase-slate700)]">
+          {left !== null
+            ? left <= 2
+              ? "Almost done…"
+              : `About ${fmtDuration(left)} remaining`
+            : stillWaiting
+            ? "Time remaining is shown once the first batch is saved."
+            : "Estimating time remaining…"}
+        </p>
       </div>
 
       {progress && Object.keys(progress.by_status || {}).length > 0 && (
@@ -1396,6 +1472,27 @@ function RunningStep({
               {status}: {count}
             </span>
           ))}
+        </div>
+      )}
+
+      {stalled && (
+        <div className="flex w-full max-w-lg flex-col items-center gap-2 rounded-md border border-[var(--vbase-amber)]/30 bg-[var(--vbase-amber)]/5 px-3 py-2 text-xs text-[var(--vbase-slate700)]">
+          <p className="flex items-start gap-2 text-left">
+            <IconAlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[var(--vbase-amber)]" />
+            No row has been saved for a while. Rows already saved are kept. Start the rest again — records
+            already imported are matched, so nothing is added twice.
+          </p>
+          <div className="flex items-center gap-2">
+            <button onClick={resume} disabled={resuming} className="vbase-btn-secondary flex items-center gap-1.5">
+              {resuming ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconRefreshCcw className="h-4 w-4" />}
+              <span>Resume import</span>
+            </button>
+            {onBack && (
+              <button onClick={onBack} className="vbase-btn-ghost">
+                Back to review
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

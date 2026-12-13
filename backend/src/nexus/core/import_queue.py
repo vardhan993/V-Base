@@ -82,7 +82,7 @@ async def process_one(
 
 
 async def recover_stale(
-    session_factory: Any = None, stale_minutes: int = 5
+    session_factory: Any = None, stale_minutes: int | None = None
 ) -> int:
     """Re-queue imports whose heartbeat is older than ``stale_minutes``.
 
@@ -92,9 +92,12 @@ async def recover_stale(
     """
     from datetime import UTC, datetime, timedelta
 
+    from nexus.core.config import settings
     from nexus.database import ImportJob
 
     factory = session_factory or get_session_factory()
+    if stale_minutes is None:
+        stale_minutes = settings.import_stale_minutes
     cutoff = datetime.now(UTC) - timedelta(minutes=stale_minutes)
     async with factory() as session:
         stmt = (
