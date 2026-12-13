@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
 import { IconMail, IconPhone, IconLink } from "@/lib/icons";
 import { api } from "@/lib/api";
+import { industryCoverageNote } from "@/lib/utils";
 
 
 export function AnalyticsPage() {
@@ -103,7 +104,7 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Companies by industry" subtitle="Top industries">
+        <ChartPanel title="Companies by industry" subtitle="Top industries" footer={industryCoverageNote(byIndustry)}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={(byIndustry?.industries || []).slice(0, 8)} layout="vertical">
@@ -190,7 +191,7 @@ function CoverageMini({ label, value, color, icon }: any) {
   );
 }
 
-function ChartPanel({ title, subtitle, children }: any) {
+function ChartPanel({ title, subtitle, footer, children }: any) {
   return (
     <div className="vbase-card p-5">
       <div className="mb-3 flex items-center justify-between">
@@ -200,6 +201,7 @@ function ChartPanel({ title, subtitle, children }: any) {
         </div>
       </div>
       {children}
+      {footer ? <p className="mt-3 text-xs text-[var(--vbase-slate500)]">{footer}</p> : null}
     </div>
   );
 }

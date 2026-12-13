@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
+import { industryCoverageNote } from "@/lib/utils";
 import {
   IconBuilding2,
   IconUsers,
@@ -615,16 +616,7 @@ function DistributionCard({ title, subtitle, data, keyName, fallback, color, foo
 }
 
 function IndustryCard({ data }: { data: any }) {
-  const unset = data?.unset_count ?? 0;
-  const total = data?.total_companies ?? 0;
-  const percent = total ? Math.round((unset / total) * 100) : 0;
-  const footnote = !total
-    ? undefined
-    : unset
-      ? `${unset.toLocaleString()} of ${total.toLocaleString()} companies have no industry (${percent}%).`
-      : `All ${total.toLocaleString()} companies have an industry.`;
-
-  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.industries} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" footnote={footnote} />;
+  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.industries} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" footnote={industryCoverageNote(data)} />;
 }
 
 function DepartmentCard({ data }: { data: any }) {

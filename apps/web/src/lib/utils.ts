@@ -17,3 +17,21 @@ export function toInt(value: string | null | undefined, fallback: number | null 
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
+
+/**
+ * One sentence for the "Companies by industry" chart.
+ *
+ * The chart draws only companies that have an industry, so without this line
+ * the rest of the base looks absent and the base looks far smaller than it is.
+ * The dashboard card and the Analytics page share this so both say the same.
+ */
+export function industryCoverageNote(
+  data?: { unset_count?: number; total_companies?: number } | null,
+): string | undefined {
+  const unset = data?.unset_count ?? 0;
+  const total = data?.total_companies ?? 0;
+  if (!total) return undefined;
+  if (!unset) return `All ${total.toLocaleString()} companies have an industry.`;
+  const percent = Math.round((unset / total) * 100);
+  return `${unset.toLocaleString()} of ${total.toLocaleString()} companies have no industry (${percent}%).`;
+}
