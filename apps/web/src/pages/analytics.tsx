@@ -106,7 +106,7 @@ export function AnalyticsPage() {
         <ChartPanel title="Companies by industry" subtitle="Top industries">
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(byIndustry || []).slice(0, 8)} layout="vertical">
+              <BarChart data={(byIndustry?.industries || []).slice(0, 8)} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis type="number" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis dataKey="industry" type="category" stroke="var(--vbase-slate400)" tick={{ fontSize: 11 }} width={100} />

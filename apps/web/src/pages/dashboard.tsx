@@ -148,7 +148,7 @@ export function DashboardPage() {
         <OnboardingCard />
       ) : (
         <div className="flex flex-col gap-6">
-          <KpiRow metrics={metrics} pipeline={pipeline} emailCoverage={emailCoverage} industryCount={(byIndustry || []).length} />
+          <KpiRow metrics={metrics} pipeline={pipeline} emailCoverage={emailCoverage} industryCount={byIndustry?.industry_count ?? 0} />
 
           <ForecastCard crm={crm} />
 
@@ -585,7 +585,7 @@ function GrowthCard({ growth, days, onDays, className = "" }: { growth: any; day
   );
 }
 
-function DistributionCard({ title, subtitle, data, keyName, fallback, color }: { title: string; subtitle: string; data: any; keyName: string; fallback: string; color: string }) {
+function DistributionCard({ title, subtitle, data, keyName, fallback, color, footnote }: { title: string; subtitle: string; data: any; keyName: string; fallback: string; color: string; footnote?: string }) {
   const chartData = (data || [])
     .slice(0, 6)
     .map((d: any, i: number) => ({ name: d[keyName] || `${fallback} ${i + 1}`, count: d.count }));
@@ -609,12 +609,22 @@ function DistributionCard({ title, subtitle, data, keyName, fallback, color }: {
           </ResponsiveContainer>
         </div>
       )}
+      {footnote ? <p className="mt-3 text-xs text-[var(--vbase-slate500)]">{footnote}</p> : null}
     </section>
   );
 }
 
 function IndustryCard({ data }: { data: any }) {
-  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" />;
+  const unset = data?.unset_count ?? 0;
+  const total = data?.total_companies ?? 0;
+  const percent = total ? Math.round((unset / total) * 100) : 0;
+  const footnote = !total
+    ? undefined
+    : unset
+      ? `${unset.toLocaleString()} of ${total.toLocaleString()} companies have no industry (${percent}%).`
+      : `All ${total.toLocaleString()} companies have an industry.`;
+
+  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.industries} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" footnote={footnote} />;
 }
 
 function DepartmentCard({ data }: { data: any }) {

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus.api.deps import get_current_user
@@ -122,15 +122,42 @@ async def growth_chart(
 
 @router.get("/analytics/companies-by-industry")
 async def companies_by_industry(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
+    """Top industries, plus the totals needed to read them.
+
+    The chart draws only the largest groups, so it also has to know how many
+    companies have no industry. Without that number those rows look absent and
+    the base looks far smaller than it is.
+    """
     stmt = (
         select(Company.industry, func.count(Company.id))
-        .where(Company.industry.isnot(None), Company.is_archived.is_(False))
+        .where(Company.industry.isnot(None), Company.industry != "", Company.is_archived.is_(False))
         .group_by(Company.industry)
         .order_by(func.count(Company.id).desc())
         .limit(20)
     )
     result = await session.execute(stmt)
-    return [{"industry": r.industry, "count": r.count} for r in result.fetchall()]
+    industries = [{"industry": r.industry, "count": r.count} for r in result.fetchall()]
+
+    active = Company.is_archived.is_(False)
+    blank_industry = or_(Company.industry.is_(None), Company.industry == "")
+    total_companies = (
+        await session.execute(select(func.count(Company.id)).where(active))
+    ).scalar() or 0
+    unset_count = (
+        await session.execute(select(func.count(Company.id)).where(active, blank_industry))
+    ).scalar() or 0
+    industry_count = (
+        await session.execute(
+            select(func.count(distinct(Company.industry))).where(active, ~blank_industry)
+        )
+    ).scalar() or 0
+
+    return {
+        "industries": industries,
+        "industry_count": int(industry_count),
+        "unset_count": int(unset_count),
+        "total_companies": int(total_companies),
+    }
 
 
 @router.get("/analytics/companies-by-size")
