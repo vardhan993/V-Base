@@ -19,19 +19,22 @@ export function toInt(value: string | null | undefined, fallback: number | null 
 }
 
 /**
- * One sentence for the "Companies by industry" chart.
+ * One sentence for a distribution chart (industry, department, city, size...).
  *
- * The chart draws only companies that have an industry, so without this line
- * the rest of the base looks absent and the base looks far smaller than it is.
- * The dashboard card and the Analytics page share this so both say the same.
+ * A chart draws only the rows that have a value, so without this line the rest
+ * of the base looks absent and the base looks far smaller than it is. Both the
+ * dashboard and the Analytics page call this, so they cannot say different
+ * numbers.
  */
-export function industryCoverageNote(
-  data?: { unset_count?: number; total_companies?: number } | null,
+export function missingValueNote(
+  data?: { unset?: number; total?: number } | null,
+  plural = "companies",
+  field = "industry",
 ): string | undefined {
-  const unset = data?.unset_count ?? 0;
-  const total = data?.total_companies ?? 0;
+  const unset = data?.unset ?? 0;
+  const total = data?.total ?? 0;
   if (!total) return undefined;
-  if (!unset) return `All ${total.toLocaleString()} companies have an industry.`;
+  if (!unset) return `None of the ${total.toLocaleString()} ${plural} are missing ${field}.`;
   const percent = Math.round((unset / total) * 100);
-  return `${unset.toLocaleString()} of ${total.toLocaleString()} companies have no industry (${percent}%).`;
+  return `${unset.toLocaleString()} of ${total.toLocaleString()} ${plural} have no ${field} (${percent}%).`;
 }

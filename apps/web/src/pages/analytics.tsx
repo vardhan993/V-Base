@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
 import { IconMail, IconPhone, IconLink } from "@/lib/icons";
 import { api } from "@/lib/api";
-import { industryCoverageNote } from "@/lib/utils";
+import { missingValueNote } from "@/lib/utils";
 
 
 export function AnalyticsPage() {
@@ -90,10 +90,10 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Contacts by seniority" subtitle="Distribution by seniority level">
+        <ChartPanel title="Contacts by seniority" subtitle="Distribution by seniority level" footer={missingValueNote(bySeniority, "contacts", "seniority")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(bySeniority || []).slice(0, 8)}>
+              <BarChart data={(bySeniority?.items || []).slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis dataKey="seniority" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} width={32} />
@@ -104,10 +104,10 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Companies by industry" subtitle="Top industries" footer={industryCoverageNote(byIndustry)}>
+        <ChartPanel title="Companies by industry" subtitle="Top industries" footer={missingValueNote(byIndustry, "companies", "industry")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(byIndustry?.industries || []).slice(0, 8)} layout="vertical">
+              <BarChart data={(byIndustry?.items || []).slice(0, 8)} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis type="number" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis dataKey="industry" type="category" stroke="var(--vbase-slate400)" tick={{ fontSize: 11 }} width={100} />
@@ -118,10 +118,10 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Contacts by department" subtitle="Top departments">
+        <ChartPanel title="Contacts by department" subtitle="Top departments" footer={missingValueNote(byDept, "contacts", "department")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(byDept || []).slice(0, 8)} layout="vertical">
+              <BarChart data={(byDept?.items || []).slice(0, 8)} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis type="number" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis dataKey="department" type="category" stroke="var(--vbase-slate400)" tick={{ fontSize: 11 }} width={100} />
@@ -132,10 +132,10 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Contacts by city" subtitle="Top cities">
+        <ChartPanel title="Contacts by city" subtitle="Top cities" footer={missingValueNote(byCity, "contacts", "city")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(byCity || []).slice(0, 8)}>
+              <BarChart data={(byCity?.items || []).slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis dataKey="city" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} width={32} />
@@ -146,10 +146,10 @@ export function AnalyticsPage() {
           </div>
         </ChartPanel>
 
-        <ChartPanel title="Companies by size" subtitle="Company size distribution">
+        <ChartPanel title="Companies by size" subtitle="Company size distribution" footer={missingValueNote(bySize, "companies", "size")}>
           <div className="h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={(bySize || []).slice(0, 8)}>
+              <BarChart data={(bySize?.items || []).slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--vbase-border)" />
                 <XAxis dataKey="size" stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} />
                 <YAxis stroke="var(--vbase-slate400)" tick={{ fontSize: 10 }} width={32} />

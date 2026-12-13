@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useAuthStore } from "@/lib/store";
 import { api } from "@/lib/api";
-import { industryCoverageNote } from "@/lib/utils";
+import { missingValueNote } from "@/lib/utils";
 import {
   IconBuilding2,
   IconUsers,
@@ -149,7 +149,7 @@ export function DashboardPage() {
         <OnboardingCard />
       ) : (
         <div className="flex flex-col gap-6">
-          <KpiRow metrics={metrics} pipeline={pipeline} emailCoverage={emailCoverage} industryCount={byIndustry?.industry_count ?? 0} />
+          <KpiRow metrics={metrics} pipeline={pipeline} emailCoverage={emailCoverage} industryCount={byIndustry?.distinct ?? 0} />
 
           <ForecastCard crm={crm} />
 
@@ -616,15 +616,15 @@ function DistributionCard({ title, subtitle, data, keyName, fallback, color, foo
 }
 
 function IndustryCard({ data }: { data: any }) {
-  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.industries} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" footnote={industryCoverageNote(data)} />;
+  return <DistributionCard title="Companies by industry" subtitle="Top industries in your base" data={data?.items} keyName="industry" fallback="Industry" color="var(--vbase-indigo)" footnote={missingValueNote(data, "companies", "industry")} />;
 }
 
 function DepartmentCard({ data }: { data: any }) {
-  return <DistributionCard title="Contacts by department" subtitle="Where your contacts sit" data={data} keyName="department" fallback="Dept" color="var(--vbase-cyan)" />;
+  return <DistributionCard title="Contacts by department" subtitle="Where your contacts sit" data={data?.items} keyName="department" fallback="Dept" color="var(--vbase-cyan)" footnote={missingValueNote(data, "contacts", "department")} />;
 }
 
 function LocationCard({ data }: { data: any }) {
-  return <DistributionCard title="Contacts by location" subtitle="Top cities across contacts" data={data} keyName="city" fallback="City" color="var(--vbase-amber)" />;
+  return <DistributionCard title="Contacts by location" subtitle="Top cities across contacts" data={data?.items} keyName="city" fallback="City" color="var(--vbase-amber)" footnote={missingValueNote(data, "contacts", "city")} />;
 }
 
 function RecentActivityCard({ data }: { data: any }) {

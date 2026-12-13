@@ -49,15 +49,46 @@ def test_companies_by_industry_totals_add_up(auth_client):
     body = response.json()
 
     # 7 active rows (3 + 2 + one NULL + one empty); the archived row is out.
-    assert body["total_companies"] == 7
-    assert body["unset_count"] == 2
-    assert body["industry_count"] == 2
+    assert body["total"] == 7
+    assert body["unset"] == 2
+    assert body["distinct"] == 2
 
-    top = [(row["industry"], row["count"]) for row in body["industries"]]
+    top = [(row["industry"], row["count"]) for row in body["items"]]
     assert top == [("music", 3), ("Movies & Film", 2)]
 
     # What the bars show plus the note always equals the whole active base.
-    assert sum(row["count"] for row in body["industries"]) + body["unset_count"] == body["total_companies"]
+    assert sum(row["count"] for row in body["items"]) + body["unset"] == body["total"]
+
+
+def _add_contact(department: str | None, *, archived: bool = False) -> None:
+    run_sql(
+        "INSERT INTO contacts (first_name, last_name, department, is_archived, organization_id) "
+        "VALUES (:first, :last, :department, :archived, :org)",
+        {
+            "first": unique("Dept"),
+            "last": "Contact",
+            "department": department,
+            "archived": archived,
+            "org": _org(),
+        },
+    )
+
+
+def test_contacts_by_department_uses_the_same_totals(auth_client):
+    """The contact charts share the industry totals, so they need the same guard."""
+    for _ in range(2):
+        _add_contact("Sales")
+    _add_contact(None)
+    _add_contact("Sales", archived=True)
+
+    response = auth_client.get("/api/v1/analytics/contacts-by-department")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["total"] == 3
+    assert body["unset"] == 1
+    assert body["distinct"] == 1
+    assert [(row["department"], row["count"]) for row in body["items"]] == [("Sales", 2)]
 
 
 def test_industry_count_is_not_capped_at_the_chart_limit(auth_client):
@@ -69,7 +100,7 @@ def test_industry_count_is_not_capped_at_the_chart_limit(auth_client):
     body = response.json()
 
     # The chart receives at most 20 groups, but the tile must count all 22.
-    assert len(body["industries"]) == 20
-    assert body["industry_count"] == 22
-    assert body["unset_count"] == 0
-    assert body["total_companies"] == 22
+    assert len(body["items"]) == 20
+    assert body["distinct"] == 22
+    assert body["unset"] == 0
+    assert body["total"] == 22

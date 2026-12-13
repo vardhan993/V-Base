@@ -120,109 +120,73 @@ async def growth_chart(
     return {"days": days, "company_series": company_series, "contact_series": contact_series}
 
 
-@router.get("/analytics/companies-by-industry")
-async def companies_by_industry(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    """Top industries, plus the totals needed to read them.
+#: How many groups a distribution chart draws. The totals still count every row.
+DISTRIBUTION_LIMIT = 20
 
-    The chart draws only the largest groups, so it also has to know how many
-    companies have no industry. Without that number those rows look absent and
-    the base looks far smaller than it is.
+
+async def _distribution(session: AsyncSession, model, column, key: str) -> dict:
+    """Top groups of one column, plus the totals that explain the gaps.
+
+    The chart draws only the largest groups, so it also needs to know how many
+    rows have no value there. Without that number those rows look absent and the
+    base looks far smaller than it is.
     """
-    stmt = (
-        select(Company.industry, func.count(Company.id))
-        .where(Company.industry.isnot(None), Company.industry != "", Company.is_archived.is_(False))
-        .group_by(Company.industry)
-        .order_by(func.count(Company.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    industries = [{"industry": r.industry, "count": r.count} for r in result.fetchall()]
+    active = model.is_archived.is_(False)
+    blank = or_(column.is_(None), column == "")
 
-    active = Company.is_archived.is_(False)
-    blank_industry = or_(Company.industry.is_(None), Company.industry == "")
-    total_companies = (
-        await session.execute(select(func.count(Company.id)).where(active))
-    ).scalar() or 0
-    unset_count = (
-        await session.execute(select(func.count(Company.id)).where(active, blank_industry))
-    ).scalar() or 0
-    industry_count = (
+    rows = (
         await session.execute(
-            select(func.count(distinct(Company.industry))).where(active, ~blank_industry)
+            select(column, func.count(model.id))
+            .where(active, ~blank)
+            .group_by(column)
+            .order_by(func.count(model.id).desc())
+            .limit(DISTRIBUTION_LIMIT)
         )
+    ).fetchall()
+    total = (await session.execute(select(func.count(model.id)).where(active))).scalar() or 0
+    unset = (
+        await session.execute(select(func.count(model.id)).where(active, blank))
+    ).scalar() or 0
+    distinct_values = (
+        await session.execute(select(func.count(distinct(column))).where(active, ~blank))
     ).scalar() or 0
 
     return {
-        "industries": industries,
-        "industry_count": int(industry_count),
-        "unset_count": int(unset_count),
-        "total_companies": int(total_companies),
+        "items": [{key: value, "count": count} for value, count in rows],
+        "total": int(total),
+        "unset": int(unset),
+        "distinct": int(distinct_values),
     }
+
+
+@router.get("/analytics/companies-by-industry")
+async def companies_by_industry(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
+    return await _distribution(session, Company, Company.industry, "industry")
 
 
 @router.get("/analytics/companies-by-size")
 async def companies_by_size(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    stmt = (
-        select(Company.company_size, func.count(Company.id))
-        .where(Company.company_size.isnot(None), Company.is_archived.is_(False))
-        .group_by(Company.company_size)
-        .order_by(func.count(Company.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    return [{"size": r.company_size, "count": r.count} for r in result.fetchall()]
+    return await _distribution(session, Company, Company.company_size, "size")
 
 
 @router.get("/analytics/contacts-by-department")
 async def contacts_by_department(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    stmt = (
-        select(Contact.department, func.count(Contact.id))
-        .where(Contact.department.isnot(None), Contact.is_archived.is_(False))
-        .group_by(Contact.department)
-        .order_by(func.count(Contact.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    return [{"department": r.department, "count": r.count} for r in result.fetchall()]
+    return await _distribution(session, Contact, Contact.department, "department")
 
 
 @router.get("/analytics/contacts-by-seniority")
 async def contacts_by_seniority(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    stmt = (
-        select(Contact.seniority, func.count(Contact.id))
-        .where(Contact.seniority.isnot(None), Contact.is_archived.is_(False))
-        .group_by(Contact.seniority)
-        .order_by(func.count(Contact.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    return [{"seniority": r.seniority, "count": r.count} for r in result.fetchall()]
+    return await _distribution(session, Contact, Contact.seniority, "seniority")
 
 
 @router.get("/analytics/contacts-by-country")
 async def contacts_by_country(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    stmt = (
-        select(Contact.country, func.count(Contact.id))
-        .where(Contact.country.isnot(None), Contact.is_archived.is_(False))
-        .group_by(Contact.country)
-        .order_by(func.count(Contact.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    return [{"country": r.country, "count": r.count} for r in result.fetchall()]
+    return await _distribution(session, Contact, Contact.country, "country")
 
 
 @router.get("/analytics/contacts-by-city")
 async def contacts_by_city(session: AsyncSession = Depends(get_session), current_user=Depends(get_current_user)):
-    stmt = (
-        select(Contact.city, func.count(Contact.id))
-        .where(Contact.city.isnot(None), Contact.is_archived.is_(False))
-        .group_by(Contact.city)
-        .order_by(func.count(Contact.id).desc())
-        .limit(20)
-    )
-    result = await session.execute(stmt)
-    return [{"city": r.city, "count": r.count} for r in result.fetchall()]
+    return await _distribution(session, Contact, Contact.city, "city")
 
 
 @router.get("/analytics/email-coverage")
