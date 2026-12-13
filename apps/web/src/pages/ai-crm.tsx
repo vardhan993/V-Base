@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
+import { convexEnabled, fetchAiCrmDashboard, markConvexOutcome } from "@/lib/convex";
 import { useAuthStore, toast } from "@/lib/store";
 import { Lead, QualitySummary } from "@/lib/types";
 
@@ -12,7 +13,7 @@ interface TrendRow {
 }
 
 interface ReviewContact {
-  id: number;
+  id: number | string;
   name?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -53,6 +54,8 @@ export function AiCrmPage() {
   const [dups, setDups] = useState<DupCandidate[]>([]);
   const [reviewContacts, setReviewContacts] = useState<ReviewContact[]>([]);
   const [trends, setTrends] = useState<TrendRow[]>([]);
+  // Duplicates are not in the Convex schema yet, so that card says where they live.
+  const [duplicatesAvailable, setDuplicatesAvailable] = useState(!convexEnabled);
   const [owners, setOwners] = useState<{ id: number; full_name?: string | null; email: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -67,6 +70,25 @@ export function AiCrmPage() {
   const load = async () => {
     setLoading(true);
     try {
+      // Convex deployment configured: one query returns the whole page.
+      if (convexEnabled) {
+        const dashboard = await fetchAiCrmDashboard({
+          lifecycleStage: filters.lifecycle_stage || undefined,
+          leadStatus: filters.lead_status || undefined,
+          minScore: filters.min_score ? Number(filters.min_score) : undefined,
+          ownerId: filters.owner_id ? Number(filters.owner_id) : undefined,
+        });
+        setTopLeads(dashboard.leads || []);
+        setQuality(dashboard.quality);
+        setTrends(dashboard.trends || []);
+        setReviewContacts(dashboard.reviewContacts || []);
+        setDups([]);
+        setDupCount(0);
+        setDuplicatesAvailable(dashboard.duplicatesAvailable);
+        setOwners([]);
+        return;
+      }
+
       const params: Record<string, any> = {
         sort: "lead_score",
         order: "desc",
@@ -127,9 +149,13 @@ export function AiCrmPage() {
     (l) => l.score_updated_at && new Date(l.score_updated_at).getTime() >= weekAgo
   );
 
-  const markOutcome = async (id: number, outcome: "won" | "lost") => {
+  const markOutcome = async (lead: Lead, outcome: "won" | "lost") => {
     try {
-      await api.post(`/leads/${id}/outcome`, { outcome });
+      if (convexEnabled && lead.convex_id) {
+        await markConvexOutcome(lead.convex_id, outcome);
+      } else {
+        await api.post(`/leads/${lead.id}/outcome`, { outcome });
+      }
       toast(`Lead marked ${outcome}`, "success");
       load();
     } catch (e) {
@@ -334,10 +360,10 @@ export function AiCrmPage() {
                             <button className="vbase-btn-secondary text-xs" onClick={() => setDraftFor(draftFor === l.id ? null : l.id)}>
                               {draftFor === l.id ? "Hide draft" : "Draft outreach"}
                             </button>
-                            <button className="vbase-btn-secondary text-xs" onClick={() => markOutcome(l.id, "won")}>
+                            <button className="vbase-btn-secondary text-xs" onClick={() => markOutcome(l, "won")}>
                               Mark won
                             </button>
-                            <button className="vbase-btn-ghost text-xs" onClick={() => markOutcome(l.id, "lost")}>
+                            <button className="vbase-btn-ghost text-xs" onClick={() => markOutcome(l, "lost")}>
                               Mark lost
                             </button>
                             <Link to={`/leads/${l.id}`} className="vbase-btn-ghost text-xs">
@@ -469,6 +495,13 @@ export function AiCrmPage() {
 
             <div className="vbase-card rounded-2xl p-5">
               <h2 className="text-base font-semibold text-[var(--vbase-slate900)]">Duplicate review</h2>
+              {!duplicatesAvailable ? (
+                <p className="mt-2 text-sm text-[var(--vbase-slate500)]">
+                  Duplicate review still runs on the old backend. Open the duplicate center to review
+                  and merge there.
+                </p>
+              ) : (
+                <>
               <p className="mt-1 text-sm text-[var(--vbase-slate500)]">{dupCount} open candidates</p>
               {dups.length === 0 ? (
                 <p className="mt-3 text-sm text-[var(--vbase-slate500)]">No open duplicates.</p>
@@ -507,6 +540,8 @@ export function AiCrmPage() {
                     </li>
                   ))}
                 </ul>
+              )}
+                </>
               )}
               <div className="mt-4">
                 <Link to="/duplicates" className="text-sm font-medium text-[var(--vbase-indigo)] hover:underline">

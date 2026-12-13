@@ -139,6 +139,8 @@ export interface Lead {
   fit_score: number;
   engagement_score: number;
   score_summary: string;
+  /** Convex row id, present when the lead came from the Convex backend. */
+  convex_id?: string;
 }
 
 /** Result of converting a lead. Mirrors ``LeadConvertResponse``. */

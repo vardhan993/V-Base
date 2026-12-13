@@ -55,3 +55,20 @@ PostgreSQL dump as the archive.
 A Convex account (the project is created in your name) and one browser login.
 After that the schema, functions and the first migrated screen can be built and
 deployed in the same session.
+
+## Access key (required)
+
+Convex answers anyone who has the deployment URL. Every public function checks a
+shared access key, so both places must have the same value:
+
+1. Convex deployment env var `VBASE_CONVEX_ACCESS_KEY`
+   (`cd apps/web && npx convex env set VBASE_CONVEX_ACCESS_KEY <value>`).
+2. Web build var `VITE_CONVEX_ACCESS_KEY` in `apps/web/.env.local` and in the
+   hosting build settings.
+
+If the Convex var is missing, every function refuses to run. If the build var is
+missing or different, the page gets "Not allowed: missing or wrong access key".
+
+This key is in the browser bundle, so it is not per-user security. It blocks a
+stranger with only the URL. Add Convex Auth or a signed token from the REST API
+before this data becomes sensitive.

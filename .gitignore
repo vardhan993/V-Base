@@ -5,6 +5,7 @@
 # Environment files (templates ending in .example ARE committed).
 .env
 .env.local
+.convex-home/
 .env.*.local
 backend/.env
 apps/web/.env
