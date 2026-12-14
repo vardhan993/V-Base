@@ -181,6 +181,47 @@ function fmtDuration(seconds: number) {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * Upload a file via XMLHttpRequest. Used as a fallback when fetch() fails
+ * with "Failed to fetch" on mobile Chrome.
+ */
+function xhrUpload(form: FormData): Promise<UploadResult> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const url = (typeof apiBase !== "undefined" ? apiBase : "/api/v1") + "/import/upload";
+    xhr.open("POST", url, true);
+    xhr.withCredentials = true;
+    // CSRF double-submit token
+    const csrfMatch = document.cookie.match(/(?:^|;\s*)vbase_csrf=([^;]*)/);
+    if (csrfMatch) {
+      xhr.setRequestHeader("X-CSRF-Token", decodeURIComponent(csrfMatch[1]));
+    }
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as UploadResult);
+        } catch {
+          reject(new Error("Invalid JSON response"));
+        }
+      } else {
+        let detail = "Upload failed";
+        try {
+          const body = JSON.parse(xhr.responseText);
+          detail = body?.detail || body?.message || detail;
+        } catch {
+          /* not JSON */
+        }
+        reject(new Error(detail + ` [status=${xhr.status}]`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("XHR network error [status=?]"));
+    xhr.ontimeout = () => reject(new Error("XHR timeout"));
+    xhr.timeout = 60000;
+    xhr.send(form);
+  });
+}
+
 export function ImportPage() {
   const [step, setStep] = useState<Step>("upload");
   const [options, setOptions] = useState<ImportOptions | null>(null);
@@ -548,7 +589,16 @@ function UploadStep({
       }
       const form = new FormData();
       form.append("file", file);
-      const res = await api.post<UploadResult>("/import/upload", form);
+      let res: UploadResult;
+      try {
+        res = await api.post<UploadResult>("/import/upload", form);
+      } catch (fetchErr: any) {
+        // Mobile Chrome sometimes fails fetch() with "Failed to fetch"
+        // (TypeError, no status) even though the network is up. Fall back
+        // to XMLHttpRequest, which uses a different code path in the browser.
+        console.warn("Import fetch upload failed, retrying with XHR", fetchErr?.message);
+        res = await xhrUpload(form);
+      }
       toast(`${res.filename} uploaded`, "success");
       onUploaded(res);
     } catch (e: any) {

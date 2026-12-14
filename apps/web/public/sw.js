@@ -27,6 +27,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  // Never intercept non-GET requests (POST/PUT/PATCH/DELETE). Older builds
+  // intercepted them and broke mobile uploads.
   if (req.method !== "GET") return;
 
   let url;
