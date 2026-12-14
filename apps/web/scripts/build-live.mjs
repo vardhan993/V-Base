@@ -8,7 +8,7 @@
  * appears anywhere in `dist/`, the build fails instead of shipping.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const PROD_CONVEX_URL = process.env.VITE_CONVEX_URL_LIVE || "https://good-panda-959.convex.cloud";
@@ -50,3 +50,15 @@ if (withProd.length === 0) {
 const entry = /assets\/index-[^"]*\.js/.exec(readFileSync(path.join(DIST, "index.html"), "utf8"));
 console.log(`\nLive bundle: ${entry ? entry[0] : "(entry not found)"}`);
 console.log(`Convex URL found in: ${withProd.join(", ")}`);
+
+// Stamp the service worker with a unique build id so the browser treats it as
+// a new worker on every deploy and purges the old cached shell.
+const swPath = path.join(DIST, "sw.js");
+const swSrc = readFileSync(swPath, "utf8");
+const buildId = (entry ? entry[0] : Date.now().toString(36)).replace(/[^a-zA-Z0-9]/g, "");
+writeFileSync(swPath, swSrc.replace(/__BUILD_ID__/g, buildId));
+if (readFileSync(swPath, "utf8").includes("__BUILD_ID__")) {
+  console.error("\nRefusing to ship: service worker build id was not replaced.");
+  process.exit(1);
+}
+console.log(`Service worker build id: ${buildId}`);
