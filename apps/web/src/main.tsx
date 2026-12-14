@@ -16,8 +16,8 @@ if ("serviceWorker" in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
       const hadController = !!navigator.serviceWorker.controller;
       await Promise.all(regs.map((r) => r.unregister()));
-      if (hadController && !sessionStorage.getItem("vbase_sw_reloaded")) {
-        sessionStorage.setItem("vbase_sw_reloaded", "1");
+      if (hadController && !localStorage.getItem("vbase_sw_reloaded")) {
+        localStorage.setItem("vbase_sw_reloaded", "1");
         window.location.reload();
         return;
       }

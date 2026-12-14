@@ -198,10 +198,12 @@ function xhrUpload(form: FormData): Promise<UploadResult> {
     }
     xhr.setRequestHeader("Accept", "application/json");
     xhr.onload = () => {
+      console.log("XHR upload response", { status: xhr.status, readyState: xhr.readyState, responseText: xhr.responseText?.slice(0, 300) });
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as UploadResult);
-        } catch {
+        } catch (e) {
+          console.error("XHR upload JSON parse failed", { error: e, responseText: xhr.responseText?.slice(0, 500) });
           reject(new Error("Invalid JSON response"));
         }
       } else {
@@ -210,13 +212,19 @@ function xhrUpload(form: FormData): Promise<UploadResult> {
           const body = JSON.parse(xhr.responseText);
           detail = body?.detail || body?.message || detail;
         } catch {
-          /* not JSON */
+          console.warn("XHR upload non-JSON error response", { status: xhr.status, responseText: xhr.responseText?.slice(0, 500) });
         }
         reject(new Error(detail + ` [status=${xhr.status}]`));
       }
     };
-    xhr.onerror = () => reject(new Error("XHR network error [status=?]"));
-    xhr.ontimeout = () => reject(new Error("XHR timeout"));
+    xhr.onerror = () => {
+      console.error("XHR upload network error", { status: xhr.status, readyState: xhr.readyState, responseURL: xhr.responseURL });
+      reject(new Error(`XHR network error [status=${xhr.status}, readyState=${xhr.readyState}]`));
+    };
+    xhr.ontimeout = () => {
+      console.error("XHR upload timeout", { timeout: xhr.timeout, readyState: xhr.readyState });
+      reject(new Error("XHR timeout"));
+    };
     xhr.timeout = 60000;
     xhr.send(form);
   });
@@ -576,6 +584,7 @@ function UploadStep({
       return;
     }
     setUploading(true);
+    let usedXhr = false;
     try {
       // Pre-flight: confirm the GET path works on this device/network.
       try {
@@ -596,7 +605,15 @@ function UploadStep({
         // Mobile Chrome sometimes fails fetch() with "Failed to fetch"
         // (TypeError, no status) even though the network is up. Fall back
         // to XMLHttpRequest, which uses a different code path in the browser.
-        console.warn("Import fetch upload failed, retrying with XHR", fetchErr?.message);
+        console.warn("Import fetch upload failed, retrying with XHR", {
+          name: fetchErr?.name,
+          message: fetchErr?.message,
+          status: fetchErr?.status,
+          online: navigator.onLine,
+          visibilityState: document.visibilityState,
+          connection: (navigator as any).connection?.effectiveType,
+        });
+        usedXhr = true;
         res = await xhrUpload(form);
       }
       toast(`${res.filename} uploaded`, "success");
@@ -611,10 +628,12 @@ function UploadStep({
         url: (typeof apiBase !== "undefined" ? apiBase : "") + "/import/upload",
         online: navigator.onLine,
         ua: navigator.userAgent,
+        visibilityState: document.visibilityState,
+        connection: (navigator as any).connection?.effectiveType,
       });
       const detail = e?.data?.detail || e?.message || "Upload failed";
       setError(
-        `${detail} [name=${e?.name || "?"}, status=${e?.status ?? "?"}, online=${navigator.onLine}, ua=${navigator.userAgent} ]`
+        `${detail} [name=${e?.name || "?"}, status=${e?.status ?? "?"}, online=${navigator.onLine}, ua=${navigator.userAgent}, xhr=${usedXhr} ]`
       );
     } finally {
       setUploading(false);
