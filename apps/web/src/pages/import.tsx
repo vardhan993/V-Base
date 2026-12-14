@@ -564,7 +564,10 @@ function UploadStep({
         online: navigator.onLine,
         ua: navigator.userAgent,
       });
-      setError(e?.data?.detail || e?.message || "Upload failed");
+      const detail = e?.data?.detail || e?.message || "Upload failed";
+      setError(
+        `${detail} [name=${e?.name || "?"}, status=${e?.status ?? "?"}, online=${navigator.onLine}, ua=${navigator.userAgent} ]`
+      );
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";
