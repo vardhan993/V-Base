@@ -590,21 +590,20 @@ function UploadStep({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-        <button
-          onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-          className="vbase-btn-primary flex items-center gap-2"
+        <label
+          className={`vbase-btn-primary flex items-center gap-2 ${uploading ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           <IconFileSpreadsheet className="h-4 w-4" />
           <span>Choose file</span>
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept={`${allowed.join(",")},text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
-          className="sr-only"
-          onChange={(e) => handleFile(e.target.files?.[0])}
-        />
+          <input
+            ref={inputRef}
+            type="file"
+            accept={`${allowed.join(",")},text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
+            className="sr-only"
+            disabled={uploading}
+            onChange={(e) => handleFile(e.target.files?.[0])}
+          />
+        </label>
         <button
           disabled={!options || uploading || downloadingTemplate}
           onClick={downloadTemplate}
