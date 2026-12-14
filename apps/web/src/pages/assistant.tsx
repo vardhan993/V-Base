@@ -169,9 +169,13 @@ export function AssistantPage() {
       return date;
     };
 
-    const meetingMatch = t.match(/(?:book|schedule|create|new)\s+(?:a\s+)?(?:meeting|booking|appointment)\s+(?:with\s+)?(.+)/);
-    if (meetingMatch) {
-      const title = meetingMatch[1].trim() || "Meeting";
+    const meetingMatch = t.match(/(?:book|schedule|create|new)\s+(?:a\s+)?(?:meeting|booking|appointment)(?:\s+(?:with\s+)?(.*))?$/);
+    if (meetingMatch || /\b(book|schedule|create|new)\s+(?:a\s+)?(?:meeting|booking|appointment)\b/.test(t)) {
+      const raw = (meetingMatch?.[1] || "").trim();
+      // Strip trailing date/time phrases so they do not become part of the title.
+      const title = (raw
+        .replace(/\s+(?:on|at|tomorrow|today)\b.*$/i, "")
+        .trim() || "Meeting");
       const when = parseWhen(text);
       const end = new Date(when.getTime() + 60 * 60 * 1000);
       try {

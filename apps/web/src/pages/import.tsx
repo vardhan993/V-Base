@@ -535,9 +535,22 @@ function UploadStep({
     }
     setUploading(true);
     try {
+      // Wake the API first; on Render free tier it may be asleep and the
+      // first request would otherwise time out on slow mobile networks.
+      await api.get("/health").catch(() => null);
       const form = new FormData();
       form.append("file", file);
-      const res = await api.post<UploadResult>("/import/upload", form);
+      let res: UploadResult;
+      try {
+        res = await api.post<UploadResult>("/import/upload", form);
+      } catch (firstErr: any) {
+        // One retry for transient network failures (common on mobile).
+        console.warn("Import upload first attempt failed, retrying", firstErr?.message);
+        await new Promise((r) => setTimeout(r, 1500));
+        const form2 = new FormData();
+        form2.append("file", file);
+        res = await api.post<UploadResult>("/import/upload", form2);
+      }
       toast(`${res.filename} uploaded`, "success");
       onUploaded(res);
     } catch (e: any) {
