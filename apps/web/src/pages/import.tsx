@@ -591,14 +591,14 @@ function UploadStep({
         </div>
         <div className="flex flex-wrap items-center gap-3">
         <label
-          className={`vbase-btn-primary flex items-center gap-2 ${uploading ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          className={`vbase-btn-primary relative flex items-center gap-2 overflow-hidden ${uploading ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           <IconFileSpreadsheet className="h-4 w-4" />
           <span>Choose file</span>
           <input
             ref={inputRef}
             type="file"
-            className="hidden"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             disabled={uploading}
             onClick={() => {
               if (inputRef.current) inputRef.current.value = "";
