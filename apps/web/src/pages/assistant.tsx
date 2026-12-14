@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/store";
 import { IconSend } from "@/lib/icons";
+import { Activity, formatDateTime } from "@/lib/crm-api";
 
 interface Msg {
   role: "user" | "assistant";
@@ -34,6 +35,24 @@ export function AssistantPage() {
   const [showSettings, setShowSettings] = useState(false);
   const [draftKey, setDraftKey] = useState(loadKey());
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [meetings, setMeetings] = useState<Activity[]>([]);
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => new Date());
+
+  const loadMeetings = async () => {
+    try {
+      const res = await api.get<{ items: Activity[] }>("/activities", {
+        params: { type: "meeting", page_size: 200 },
+      });
+      setMeetings(res?.items || []);
+    } catch {
+      setMeetings([]);
+    }
+  };
+
+  useEffect(() => {
+    loadMeetings();
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
@@ -51,6 +70,8 @@ export function AssistantPage() {
         "- top leads",
         "- search <name>",
         "- remind me to <title>  (or: create task <title>)",
+        "- book meeting <title> [on YYYY-MM-DD] [at 3pm]",
+        "- calendar / meetings / bookings",
         "- data quality",
         "- help",
         "",
@@ -109,6 +130,71 @@ export function AssistantPage() {
       } catch (e: any) {
         return e?.data?.detail || "Could not create the reminder.";
       }
+    }
+
+    const parseWhen = (s: string): Date => {
+      const now = new Date();
+      const lower = s.toLowerCase();
+      let date = new Date(now);
+      if (lower.includes("tomorrow")) {
+        date.setDate(date.getDate() + 1);
+      } else if (lower.includes("today")) {
+        // keep today
+      } else {
+        const m = s.match(/(\d{4}-\d{2}-\d{2})/);
+        if (m) {
+          const [y, mo, d] = m[1].split("-").map(Number);
+          date = new Date(y, mo - 1, d);
+        } else {
+          const m2 = s.match(/(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/);
+          if (m2) {
+            const d = Number(m2[1]);
+            const mo = Number(m2[2]) - 1;
+            const y = m2[3] ? Number(m2[3].length === 2 ? "20" + m2[3] : m2[3]) : now.getFullYear();
+            date = new Date(y, mo, d);
+          }
+        }
+      }
+      const timeMatch = s.match(/at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+      if (timeMatch) {
+        let h = Number(timeMatch[1]);
+        const min = timeMatch[2] ? Number(timeMatch[2]) : 0;
+        const ampm = timeMatch[3]?.toLowerCase();
+        if (ampm === "pm" && h < 12) h += 12;
+        if (ampm === "am" && h === 12) h = 0;
+        date.setHours(h, min, 0, 0);
+      } else {
+        date.setHours(10, 0, 0, 0);
+      }
+      return date;
+    };
+
+    const meetingMatch = t.match(/(?:book|schedule|create|new)\s+(?:a\s+)?(?:meeting|booking|appointment)\s+(?:with\s+)?(.+)/);
+    if (meetingMatch) {
+      const title = meetingMatch[1].trim() || "Meeting";
+      const when = parseWhen(text);
+      const end = new Date(when.getTime() + 60 * 60 * 1000);
+      try {
+        await api.post("/activities", {
+          type: "meeting",
+          title,
+          due_at: when.toISOString(),
+          start_at: when.toISOString(),
+          end_at: end.toISOString(),
+          priority: "Medium",
+        });
+        await loadMeetings();
+        setShowCalendar(true);
+        return `Booked meeting "${title}" on ${formatDateTime(when.toISOString())}.`;
+      } catch (e: any) {
+        return e?.data?.detail || "Could not book the meeting.";
+      }
+    }
+
+    if (t.includes("calendar") || t.includes("meetings") || t.includes("bookings")) {
+      await loadMeetings();
+      setShowCalendar(true);
+      return "Showing the calendar below.";
     }
 
     const searchMatch = t.match(/(?:search|find)\s+(.+)/);
@@ -211,6 +297,28 @@ export function AssistantPage() {
     toast(draftKey.trim() ? "API key saved" : "API key cleared", "success");
   }
 
+  const monthDays = useMemo(() => {
+    const first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
+    const start = new Date(first);
+    start.setDate(first.getDate() - first.getDay());
+    return Array.from({ length: 42 }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      return date;
+    });
+  }, [calMonth]);
+
+  const meetingsByDay = useMemo(() => {
+    const map = new Map<string, Activity[]>();
+    for (const m of meetings) {
+      const d = m.start_at || m.due_at;
+      if (!d) continue;
+      const key = new Date(d).toDateString();
+      map.set(key, [...(map.get(key) || []), m]);
+    }
+    return map;
+  }, [meetings]);
+
   return (
     <div className="flex h-[calc(100dvh-8rem)] flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -270,6 +378,54 @@ export function AssistantPage() {
           )}
         </div>
       </div>
+
+      {showCalendar && (
+        <div className="vbase-card rounded-2xl p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <button className="vbase-btn-ghost text-xs" onClick={() => setCalMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}>
+              ‹
+            </button>
+            <div className="text-sm font-semibold text-[var(--vbase-slate900)]">
+              {calMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+            </div>
+            <button className="vbase-btn-ghost text-xs" onClick={() => setCalMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}>
+              ›
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-1 text-center text-xs">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+              <div key={d} className="py-1 font-medium text-[var(--vbase-slate500)]">{d}</div>
+            ))}
+            {monthDays.map((day, i) => {
+              const key = day.toDateString();
+              const ms = meetingsByDay.get(key) || [];
+              const inMonth = day.getMonth() === calMonth.getMonth();
+              return (
+                <div
+                  key={i}
+                  className={`min-h-[2.5rem] rounded p-1 ${inMonth ? "" : "opacity-30"} ${ms.length ? "bg-[var(--vbase-indigo)]/10" : ""}`}
+                >
+                  <div className="text-[11px] font-medium text-[var(--vbase-slate700)]">{day.getDate()}</div>
+                  {ms.slice(0, 2).map((m) => (
+                    <div key={m.id} className="truncate text-[10px] text-[var(--vbase-indigo)]">{m.title}</div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+          {meetings.length > 0 && (
+            <div className="mt-3 space-y-1">
+              <div className="text-xs font-semibold uppercase tracking-wide text-[var(--vbase-muted)]">Upcoming meetings</div>
+              {meetings.slice(0, 8).map((m) => (
+                <div key={m.id} className="flex items-center justify-between text-xs">
+                  <span className="truncate text-[var(--vbase-slate700)]">{m.title}</span>
+                  <span className="text-[var(--vbase-slate500)]">{formatDateTime(m.start_at || m.due_at)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex gap-2">
         <input
