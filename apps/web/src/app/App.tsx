@@ -152,8 +152,10 @@ function AppShell() {
       >
         {!isPublicRoute && <Topbar />}
         {/* Phones reserve room for the bottom tab bar so the last card is
-            never hidden behind it. */}
-        <main className="min-w-0 flex-1 overflow-auto p-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:p-6 md:pb-6">
+            never hidden behind it. The reserve must hold at every width where
+            the bar shows (below md), so the wider padding below only changes
+            the sides and the top. */}
+        <main className="min-w-0 flex-1 overflow-auto p-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-6 md:pb-6">
           <Routes>
             {/* Public: marketing landing + legal pages. */}
             <Route path="/" element={<PublicPage fallback={<LoadingScreen />}><LandingPage /></PublicPage>} />

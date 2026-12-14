@@ -1639,7 +1639,9 @@ function ResultStep({
               <span>Error report</span>
             </button>
           ) : null}
-          <div className="ml-auto flex items-center gap-2">
+          {/* On a phone the three buttons do not fit side by side, so they take
+              their own line and wrap instead of running off the right edge. */}
+          <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             {job.status !== "undone" && (detail?.undone_at ?? null) === null && (
               <button onClick={undoImport} disabled={undoing} className="vbase-btn-secondary flex items-center gap-1.5">
                 {undoing ? <IconLoader2 className="h-4 w-4 animate-spin" /> : <IconRefreshCcw className="h-4 w-4" />}
