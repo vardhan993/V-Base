@@ -21,7 +21,7 @@ import {
   IconShieldCheck,
   IconLayers,
 } from "@/lib/icons";
-import { api, downloadFile, ApiError } from "@/lib/api";
+import { api, apiBase, downloadFile, ApiError } from "@/lib/api";
 import { toast } from "@/lib/store";
 import { downloadCsv } from "@/lib/download";
 
@@ -541,6 +541,16 @@ function UploadStep({
       toast(`${res.filename} uploaded`, "success");
       onUploaded(res);
     } catch (e: any) {
+      // Log full details so mobile failures can be diagnosed.
+      console.error("Import upload failed", {
+        name: e?.name,
+        message: e?.message,
+        status: e?.status,
+        data: e?.data,
+        url: (typeof apiBase !== "undefined" ? apiBase : "") + "/import/upload",
+        online: navigator.onLine,
+        ua: navigator.userAgent,
+      });
       setError(e?.data?.detail || e?.message || "Upload failed");
     } finally {
       setUploading(false);
