@@ -598,9 +598,11 @@ function UploadStep({
           <input
             ref={inputRef}
             type="file"
-            accept={`${allowed.join(",")},text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`}
-            className="sr-only"
+            className="hidden"
             disabled={uploading}
+            onClick={() => {
+              if (inputRef.current) inputRef.current.value = "";
+            }}
             onChange={(e) => handleFile(e.target.files?.[0])}
           />
         </label>
