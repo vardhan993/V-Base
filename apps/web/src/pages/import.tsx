@@ -524,6 +524,7 @@ function UploadStep({
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setError("");
+    console.log("Import handleFile", { name: file.name, size: file.size, type: file.type });
     const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
     if (!allowed.includes(ext)) {
       setError(`Unsupported file type ${ext}. Allowed: ${allowed.join(", ")}`);
@@ -535,6 +536,16 @@ function UploadStep({
     }
     setUploading(true);
     try {
+      // Pre-flight: confirm the GET path works on this device/network.
+      try {
+        const h = await api.get<any>("/health");
+        console.log("Import health ok", h);
+      } catch (he: any) {
+        console.error("Import health failed", { name: he?.name, message: he?.message, status: he?.status });
+        setError(`Health check failed: ${he?.message || "?"} [name=${he?.name}, status=${he?.status ?? "?"}]`);
+        setUploading(false);
+        return;
+      }
       const form = new FormData();
       form.append("file", file);
       const res = await api.post<UploadResult>("/import/upload", form);
