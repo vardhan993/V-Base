@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// V-Base Firestore security rules.
+//
+// The browser NEVER reads or writes Firestore directly. Every data operation
+// goes through the Cloudflare Worker at /api/v1, which verifies the Firebase ID
+// token, resolves the caller's workspace membership and role, and then talks to
+// Firestore with a service account. Service-account access bypasses these rules.
+//
+// Denying all client access keeps protected prospect details
+// (prospect_private), credit wallets, ledgers, unlock records and CRM data out
+// of reach even if someone learns the project ID and document paths.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Explicit, documented denies for sensitive collections.
+    match /prospect_private/{prospectId} {
+      allow read, write: if false;
+    }
+    match /orgs/{orgId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /platform_admins/{uid} {
+      allow read, write: if false;
+    }
+    match /settings/{doc} {
+      allow read, write: if false;
+    }
+  }
+}

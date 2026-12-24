@@ -1,0 +1,9 @@
+{
+  "name": "V-Base — Discover. Unlock. Connect. Convert.",
+  "short_name": "V-Base",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

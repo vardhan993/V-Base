@@ -1,13 +1,14 @@
 name: Uptime check
 
-# Watches the two live services from outside the infrastructure: the Render API
-# and the Freebuff Sites frontend. A failed scheduled run is reported to the
-# repository's watchers by GitHub, so an outage produces a notification instead
-# of waiting for a user to mention it.
+# Watches the two cloud services from outside: the Cloudflare Worker API and
+# the Firebase Hosting frontend. Configure repository variables VBASE_API_URL
+# (e.g. https://vbase-api.example.workers.dev) and VBASE_SITE_URL
+# (e.g. https://vbase.web.app). When unset the check logs a notice and exits
+# cleanly.
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -18,40 +19,32 @@ jobs:
     name: API and site respond
     runs-on: ubuntu-latest
     env:
-      API_ORIGIN: ${{ vars.API_ORIGIN || 'https://vbase-api.onrender.com' }}
-      SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://site-fafe76a2e2c045879621f2a17e8f3493.freebuff.page' }}
+      API_URL: ${{ vars.VBASE_API_URL }}
+      SITE_URL: ${{ vars.VBASE_SITE_URL }}
     steps:
-      - name: API readiness (database included)
+      - name: API health
         run: |
-          set -o pipefail
-          # Render free instances cold-start; allow up to ~60s before failing.
-          for attempt in $(seq 1 6); do
-            code=$(curl -sS -o /tmp/ready.json -w '%{http_code}' --max-time 20 "$API_ORIGIN/health/ready" || true)
-            echo "attempt $attempt: HTTP $code"
-            if [ "$code" = "200" ] && grep -q '"status":"ok"' /tmp/ready.json; then
-              cat /tmp/ready.json
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::API readiness failed: $API_ORIGIN/health/ready"
-          cat /tmp/ready.json 2>/dev/null || true
-          exit 1
+          if [ -z "$API_URL" ]; then
+            echo "::notice::VBASE_API_URL is not set; skipping API probe."
+            exit 0
+          fi
+          curl -fsS --max-time 30 "$API_URL/api/v1/health" -o /tmp/health.json
+          cat /tmp/health.json
+          grep -q '"status":"ok"' /tmp/health.json
 
-      - name: API reachable through the site proxy
+      - name: Public pricing config
         run: |
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_ORIGIN/api/v1/health")
-          echo "proxy HTTP $code"
-          [ "$code" = "200" ] || { echo "::error::Worker proxy did not reach the API"; exit 1; }
+          if [ -z "$API_URL" ]; then exit 0; fi
+          curl -fsS --max-time 30 "$API_URL/api/v1/public/config" -o /tmp/config.json
+          grep -q '"packages"' /tmp/config.json
 
       - name: Frontend serves its entry bundle
         run: |
-          curl -sS --max-time 20 "$SITE_ORIGIN/" -o /tmp/index.html
-          grep -q 'assets/index-' /tmp/index.html || {
-            echo "::error::Frontend HTML has no entry bundle"
-            exit 1
-          }
+          if [ -z "$SITE_URL" ]; then
+            echo "::notice::VBASE_SITE_URL is not set; skipping frontend probe."
+            exit 0
+          fi
+          curl -fsS --max-time 30 "$SITE_URL/" -o /tmp/index.html
+          grep -q 'assets/index-' /tmp/index.html
           entry=$(grep -o 'assets/index-[^"]*\.js' /tmp/index.html | head -1)
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_ORIGIN/$entry")
-          echo "$entry HTTP $code"
-          [ "$code" = "200" ] || { echo "::error::Entry bundle is not served"; exit 1; }
+          curl -fsS --max-time 30 -o /dev/null "$SITE_URL/$entry"

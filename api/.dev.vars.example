@@ -1,0 +1,6 @@
+# Copy to api/.dev.vars for local `wrangler dev`. Never commit .dev.vars.
+FIREBASE_PROJECT_ID=your-firebase-project-id
+ALLOWED_ORIGINS=http://localhost:5174
+ENVIRONMENT=development
+# Full service-account JSON on one line:
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\\n...","client_email":"firebase-adminsdk-...@....iam.gserviceaccount.com"}

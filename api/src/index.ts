@@ -1,0 +1,91 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { AppEnv } from "./lib/types";
+import { ApiError, errorBody } from "./lib/http";
+import { FsError } from "./lib/firebase";
+import { requireCaller } from "./lib/auth";
+import publicRoutes from "./routes/public";
+import authRoutes from "./routes/auth";
+import orgRoutes from "./routes/orgs";
+import prospectRoutes from "./routes/prospects";
+import creditRoutes from "./routes/credits";
+import crmRoutes from "./routes/crm";
+import supportRoutes from "./routes/support";
+import adminRoutes from "./routes/admin";
+import exportRoutes from "./routes/export";
+import importRoutes from "./routes/import";
+
+const app = new Hono<AppEnv>();
+
+const PUBLIC_PATHS = new Set(["/api/v1/health", "/api/v1/public/config"]);
+
+function allowedOrigins(env: AppEnv["Bindings"]): string[] {
+  const configured = (env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  // Local development defaults only apply outside production.
+  const local = env.ENVIRONMENT === "production" ? [] : ["http://localhost:5174", "http://localhost:5173", "http://127.0.0.1:5174"];
+  return [...new Set([...configured, ...local])];
+}
+
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Cache-Control", "no-store");
+});
+
+app.use("/api/v1/*", async (c, next) => {
+  const origins = allowedOrigins(c.env);
+  const origin = c.req.header("Origin") || "";
+  const allowAll = origins.includes("*");
+  return cors({
+    origin: allowAll ? "*" : origins.includes(origin) ? origin : origins[0] || "",
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "Idempotency-Key", "X-Support-Org", "X-Request-Id"],
+    exposeHeaders: ["Content-Disposition", "X-Request-Id"],
+    maxAge: 600,
+  })(c, next);
+});
+
+// Authentication and workspace resolution for every protected endpoint.
+app.use("/api/v1/*", async (c, next) => {
+  if (c.req.method === "OPTIONS" || PUBLIC_PATHS.has(c.req.path)) return next();
+  await requireCaller(c);
+  return next();
+});
+
+app.get("/", (c) => c.json({ name: "V-Base API", version: "1.0.0", health: "/api/v1/health" }));
+app.route("/api/v1", publicRoutes);
+app.route("/api/v1", authRoutes);
+app.route("/api/v1", orgRoutes);
+app.route("/api/v1", prospectRoutes);
+app.route("/api/v1", creditRoutes);
+app.route("/api/v1", crmRoutes);
+app.route("/api/v1", supportRoutes);
+app.route("/api/v1", adminRoutes);
+app.route("/api/v1", exportRoutes);
+app.route("/api/v1", importRoutes);
+
+app.notFound((c) => c.json(errorBody("NOT_FOUND", "Endpoint not found."), 404));
+
+app.onError((err, c) => {
+  if (err instanceof ApiError) {
+    return c.json(errorBody(err.code, err.message, err.details), err.status as 400);
+  }
+  if (err instanceof FsError) {
+    console.error("firestore_error", { status: err.status, code: err.code });
+    if (err.status === 404) return c.json(errorBody("NOT_FOUND", "Record not found."), 404);
+    return c.json(errorBody("STORAGE_ERROR", "The data service is temporarily unavailable. Try again."), 503);
+  }
+  const message = err instanceof Error ? err.message : "Unknown error";
+  if (message.toLowerCase().includes("zod") || (err as { name?: string })?.name === "ZodError") {
+    return c.json(errorBody("VALIDATION_ERROR", "Some fields are invalid."), 400);
+  }
+  console.error("unhandled_error", { message });
+  return c.json(errorBody("INTERNAL", "Something went wrong. Try again."), 500);
+});
+
+export default app;

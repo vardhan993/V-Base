@@ -1,0 +1,207 @@
+export type Role = "owner" | "admin" | "manager" | "sales" | "viewer";
+
+export interface PackageDef {
+  id: string;
+  name: string;
+  price: number;
+  currency: string;
+  credits: number;
+  validityDays: number;
+  seats: number;
+  exportAllowed: boolean;
+  bulkUnlockAllowed: boolean;
+  supportLevel: string;
+  extraCreditPrice: number;
+  features: string[];
+  popular?: boolean;
+  active?: boolean;
+}
+
+export interface LegalDoc {
+  title: string;
+  body: string;
+  updatedAt?: string;
+}
+
+export interface PublicConfig {
+  companyName: string;
+  supportEmail: string;
+  supportHours: string;
+  supportNote: string;
+  unlockCost: number;
+  starterCredits: number;
+  packages: PackageDef[];
+  modules: Record<string, boolean>;
+  announcements: Array<{ id: string; title: string; body: string; level: string; active: boolean; createdAt?: string }>;
+  maintenance: { enabled: boolean; message: string };
+  legal: Record<string, LegalDoc>;
+  paymentMode: string;
+}
+
+export interface Wallet {
+  balance: number;
+  purchased: number;
+  consumed: number;
+  promotional: number;
+  granted: number;
+  updatedAt?: string;
+}
+
+export interface OrgSummary {
+  id: string;
+  name: string;
+  status: string;
+  planId: string;
+  ownerId: string;
+  industry: string;
+  businessType: string;
+  teamSize: string;
+  creditBalance: number;
+  seatLimit: number;
+  exportAllowed: boolean;
+  bulkUnlockAllowed: boolean;
+  supportLevel: string;
+  settings: Record<string, unknown>;
+  usage: { day: string; searches: number; unlocks: number; exports: number };
+  createdAt: string;
+}
+
+export interface MeResponse {
+  user: {
+    uid: string;
+    email: string;
+    name: string;
+    emailVerified: boolean;
+    status: string;
+    onboardingComplete: boolean;
+    onboarding: { companyName?: string; industry?: string; businessType?: string; intendedUsage?: string; teamSize?: string } | null;
+    createdAt: string;
+  };
+  org: OrgSummary | null;
+  member: { role: Role; status: string; joinedAt: string; supportAccess?: boolean } | null;
+  role: Role | null;
+  isPlatformAdmin: boolean;
+  wallet: Wallet | null;
+  pendingInvites: Array<{ orgName?: string; inviteId?: string; role?: string }>;
+  platform: {
+    unlockCost: number;
+    starterCredits: number;
+    modules: Record<string, boolean>;
+    maintenance: { enabled: boolean; message: string };
+    announcements: Array<{ id: string; title: string; body: string; level: string; active: boolean }>;
+    supportEmail: string;
+    bulkUnlockMax: number;
+  };
+}
+
+export interface Prospect {
+  id: string;
+  maskedName: string;
+  emailMasked: string;
+  phoneMasked: string;
+  linkedinMasked: string;
+  hasEmail: boolean;
+  hasPhone: boolean;
+  hasLinkedIn: boolean;
+  title: string;
+  company: string;
+  domain: string;
+  industry: string;
+  companySize: string;
+  city: string;
+  state: string;
+  country: string;
+  seniority: string;
+  department: string;
+  tags: string[];
+  source: string;
+  verificationStatus: string;
+  completeness: number;
+  category: string;
+  unlockCost: number;
+  active: boolean;
+}
+
+export interface ContactDetails {
+  fullName: string;
+  email: string;
+  phone: string;
+  linkedinUrl: string;
+  title: string;
+  company: string;
+  domain: string;
+  industry: string;
+  companySize: string;
+  city: string;
+  state: string;
+  country: string;
+  source: string;
+  verificationStatus: string;
+}
+
+export interface UnlockedEntry {
+  prospectId: string;
+  unlock: { unlockedAt: string; credits: number; userId: string; userEmail: string; ledgerId: string };
+  prospect: Prospect;
+  contact: ContactDetails | null;
+}
+
+export interface LedgerEntry {
+  id?: string;
+  orgId: string;
+  userId: string;
+  prospectId: string;
+  credits: number;
+  previousBalance: number;
+  newBalance: number;
+  type: string;
+  reference: string;
+  reason: string;
+  paymentReference?: string;
+  reverses?: string;
+  createdAt: string;
+}
+
+export type CrmCollection = "contacts" | "companies" | "leads" | "opportunities" | "tasks" | "activities";
+
+export interface CrmRecord {
+  id: string;
+  [key: string]: unknown;
+}
+
+export interface Member {
+  uid: string;
+  email: string;
+  name: string;
+  role: Role;
+  status: string;
+  joinedAt: string;
+}
+
+export interface Ticket {
+  id: string;
+  orgId?: string;
+  orgName?: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: string;
+  resolution?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdByEmail?: string;
+  lastReplyBy?: string;
+}
+
+export interface TicketMessage {
+  id: string;
+  authorType: "customer" | "admin";
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface Organization extends OrgSummary {
+  ownerEmail?: string;
+  planValidUntil?: string;
+}

@@ -1,48 +1,36 @@
-name: Keep-alive
+name: API health check
 
-# Render free web services spin down after ~15 minutes without inbound
-# traffic and take ~1 minute to wake up, which makes the first user of the
-# next session wait. A GitHub Actions scheduled workflow pings the API's
-# readiness endpoint every 10 minutes so the instance never goes idle.
-#
-# Notes on the design:
-#   * /health/ready is deliberately cheap (a single SELECT 1 through the
-#     pooled engine) and is also what keeps Neon's free compute from
-#     auto-suspending — see system_notes/deployment_report_2026-10-17.md.
-#   * `schedule` runs on the default branch only and GitHub may delay runs
-#     by a few minutes under load; that slack is fine for a 15-minute
-#     idle timeout.
-#   * The ping URL lives in a repository variable (not a secret — it is a
-#     public endpoint) so changing hosts does not mean editing this file.
-#     Variable:  Settings → Secrets and variables → Actions → Variables →
-#     RENDER_HEALTH_URL   (fallback below keeps the workflow usable before
-#     the variable is set).
-#   * 6 consecutive failures trigger nothing here (Actions does not page
-#     humans); check the badge or Actions tab if you suspect an outage.
+# Pings the Cloudflare Worker API health endpoint. Cloudflare Workers do not
+# sleep like the old Render free instance did, so this workflow only gives an
+# early warning when the API is down or misconfigured. Set the repository
+# variable VBASE_API_URL to https://<worker>.<subdomain>.workers.dev.
+# It never runs a deployment and never touches billing.
 
 on:
   schedule:
-    - cron: "*/10 * * * *" # every 10 minutes
-  workflow_dispatch: {} # manual trigger for testing
+    - cron: "30 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: keep-alive
-  cancel-in-progress: false
-
 jobs:
   ping:
-    name: Ping /health/ready
+    name: Ping API health
     runs-on: ubuntu-latest
     steps:
       - name: Ping the API
+        env:
+          API_URL: ${{ vars.VBASE_API_URL }}
         run: |
-          URL="${{ vars.RENDER_HEALTH_URL || 'https://vbase-api.onrender.com/health/ready' }}"
-          HTTP=$(curl -sS --max-time 60 --retry 2 --retry-delay 5 -o /dev/null -w '%{http_code}' "$URL")
-          echo "GET $URL -> $HTTP"
+          if [ -z "$API_URL" ]; then
+            echo "::notice::VBASE_API_URL is not set; skipping the health check."
+            exit 0
+          fi
+          HTTP=$(curl -sS --max-time 30 --retry 2 --retry-delay 5 -o /tmp/health.json -w '%{http_code}' "$API_URL/api/v1/health")
+          echo "GET $API_URL/api/v1/health -> $HTTP"
+          cat /tmp/health.json || true
           if [ "$HTTP" != "200" ]; then
-            echo "::warning::backend responded with HTTP $HTTP (expected 200)"
+            echo "::warning::V-Base API responded with HTTP $HTTP"
             exit 1
           fi

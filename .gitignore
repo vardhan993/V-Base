@@ -76,3 +76,14 @@ tmp/
 # Playwright output from `npm run test:e2e`.
 apps/web/test-results/
 apps/web/playwright-report/
+
+# V-Base cloud stack
+api/node_modules/
+api/.dev.vars
+api/.wrangler/
+apps/cloud/node_modules/
+apps/cloud/.env
+apps/cloud/.env.production
+apps/cloud/dist/
+.firebaserc
+firebase-debug.log*

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vbase-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "REPLACE_WITH_FIREBASE_PROJECT_ID",
+    "ALLOWED_ORIGINS": "http://localhost:5174",
+    "ENVIRONMENT": "development"
+  }
+  // Secrets (never put in this file or in git):
+  //   wrangler secret put FIREBASE_SERVICE_ACCOUNT
+  //     paste the full service-account JSON (Firebase console -> Project settings
+  //     -> Service accounts -> Generate new private key). Grant it no extra roles:
+  //     the Firebase Admin SDK service account can read/write Firestore.
+  // Production vars: set FIREBASE_PROJECT_ID, ENVIRONMENT=production and
+  // ALLOWED_ORIGINS to your Firebase Hosting / custom domain origins.
+}
