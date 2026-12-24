@@ -56,7 +56,7 @@ jobs:
             apps/cloud/package-lock.json
 
       - name: Install API dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
         working-directory: api
 
       - name: API type-check
@@ -68,7 +68,7 @@ jobs:
         working-directory: api
 
       - name: Install frontend dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
         working-directory: apps/cloud
 
       - name: Frontend type-check
