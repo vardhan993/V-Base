@@ -165,7 +165,7 @@ node scripts/deploy-cloud.mjs
 | 2 | **Billing guard:** reads `cloudbilling.googleapis.com/v1/projects/<id>/billingInfo`; aborts if `billingEnabled` is true or cannot be read |
 | 3 | Checks the Firestore `(default)` database exists |
 | 4 | Reads the public Web app config from Firebase Management API (or uses `VITE_FIREBASE_*`, or `apps/cloud/.env.production`) |
-| 5 | `npm ci` in `api/` and `apps/cloud/`; checks Wrangler and Cloudflare login |
+| 5 | `npm install` in `api/` and `apps/cloud/`; checks Wrangler and Cloudflare login |
 | 6 | `npm run type-check` in both projects |
 | 7 | Deploys `firestore.rules` and `firestore.indexes.json` |
 | 8 | Uploads `FIREBASE_SERVICE_ACCOUNT` secret, deploys Worker `v-base` with production vars, reads the Worker URL |
@@ -178,7 +178,7 @@ node scripts/deploy-cloud.mjs
 
 - `--project <id>` — Firebase project ID (overrides the env var).
 - `--check` — preflight only.
-- `--skip-install` — skip `npm ci` (dependencies must already exist).
+- `--skip-install` — skip dependency install (dependencies must already exist).
 - `--skip-checks` — skip TypeScript checks.
 - `--skip-billing-check` — continue when billing status cannot be read (permission error only). The script still aborts when billing is confirmed enabled. Use it only after confirming Spark yourself in the console.
 
@@ -223,7 +223,7 @@ The workflow writes the key to a temporary file, deploys, and deletes the file i
 
 A manual run has two options. `deploy` is on by default; turn it off to skip the deploy and only run the smoke test against the already-deployed site. `run_smoke` is off by default; turn it on to run `scripts/smoke-e2e.mjs` after the deploy (or alone when `deploy` is off). The smoke job uses the same secrets and variables. It creates its own test users, workspaces and prospects, then removes them. It needs `VBASE_API_URL` to be set. If the deploy fails, the smoke job does not run.
 
-The project must already exist with a Firestore `(default)` database and a Web app (run `scripts/setup-firebase.mjs` once). The deploy job runs `npm ci`, so the first run can take a few minutes.
+The project must already exist with a Firestore `(default)` database and a Web app (run `scripts/setup-firebase.mjs` once). The deploy job runs `npm install`, so the first run can take a few minutes.
 
 ### Re-running and rollback
 

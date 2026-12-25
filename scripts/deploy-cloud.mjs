@@ -17,7 +17,7 @@
  *   2. Verifies billing is disabled (Spark plan guard).
  *   3. Verifies the Firestore (default) database exists.
  *   4. Reads the Firebase Web app public config (or uses VITE_FIREBASE_* env).
- *   5. Runs `npm ci` (api and apps/cloud), then checks Wrangler and Cloudflare login.
+ *   5. Runs `npm install` (api and apps/cloud), then checks Wrangler and Cloudflare login.
  *   6. Runs TypeScript checks for the API and the frontend (skip with --skip-checks).
  *   7. Deploys firestore.rules and firestore.indexes.json.
  *   8. Sets the Worker secret FIREBASE_SERVICE_ACCOUNT and deploys the Worker
@@ -58,7 +58,7 @@
  * Flags:
  *   --project <id>          Firebase project ID (overrides env).
  *   --check                 Run preflight checks only. Change nothing.
- *   --skip-install          Skip `npm ci` (dependencies must already be installed).
+ *   --skip-install          Skip dependency install (dependencies must already be installed).
  *   --skip-checks           Skip TypeScript checks.
  *   --skip-billing-check    Continue even if billing status cannot be read.
  *                           ONLY use after confirming in the Firebase console
@@ -382,19 +382,19 @@ async function main() {
         ["api", API_DIR],
         ["apps/cloud", CLOUD_DIR],
       ]) {
-        console.log(`  npm ci (${label})…`);
-        const install = runCommand("npm", ["ci", "--no-audit", "--no-fund"], { cwd: dir });
+        console.log(`  npm install (${label})…`);
+        const install = runCommand("npm", ["install", "--no-audit", "--no-fund"], { cwd: dir });
         if (install.status !== 0) {
           printFailureResult(install);
-          throw new UserError(`npm ci failed in ${label}.`);
+          throw new UserError(`npm install failed in ${label}.`);
         }
       }
     } else {
-      console.log("  Skipped npm ci (--skip-install).");
+      console.log("  Skipped dependency install (--skip-install).");
     }
     const wrangler = runCommand("npx", ["--no-install", "wrangler", "--version"], { cwd: API_DIR });
     if (wrangler.status !== 0) {
-      printFailureResult(wrangler, "Run npm ci inside api/ (or remove --skip-install).");
+      printFailureResult(wrangler, "Run npm install inside api/ (or remove --skip-install).");
       throw new UserError("Wrangler is not available in api/.");
     }
     console.log(`  Wrangler: ${(wrangler.stdout || "").trim().split(/\r?\n/).pop()}`);
