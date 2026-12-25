@@ -347,7 +347,7 @@ async function main() {
           `https://firebase.googleapis.com/v1beta1/projects/${encodeURIComponent(projectId)}/webApps/${encodeURIComponent(appId)}/config`,
           { scopes: SCOPES.firebase }
         );
-        const sdk = cfg.data?.sdkConfig || {};
+        const sdk = cfg.data?.sdkConfig || cfg.data || {};
         webConfig.apiKey = webConfig.apiKey || String(sdk.apiKey || "");
         webConfig.authDomain = webConfig.authDomain || String(sdk.authDomain || "");
         webConfig.appId = webConfig.appId || String(sdk.appId || appId);
@@ -450,7 +450,7 @@ async function main() {
     }
     console.log(`  ${(secretPut.stdout || "").trim().split(/\r?\n/).filter(Boolean).pop() || "Secret uploaded."}`);
 
-    console.log("  Deploying Worker vbase-api (vars: FIREBASE_PROJECT_ID, ALLOWED_ORIGINS, ENVIRONMENT=production)…");
+    console.log("  Deploying Worker v-base (vars: FIREBASE_PROJECT_ID, ALLOWED_ORIGINS, ENVIRONMENT=production)…");
     const workerDeploy = runCommand(
       "npx",
       [
@@ -478,7 +478,7 @@ async function main() {
     if (!apiBase) {
       throw new UserError(
         "Could not read the Worker URL from wrangler deploy output. " +
-          "Set VBASE_API_URL (for example https://vbase-api.<subdomain>.workers.dev/api/v1) and run again."
+          "Set VBASE_API_URL (for example https://v-base.<subdomain>.workers.dev/api/v1) and run again."
       );
     }
     console.log(`  API base: ${apiBase}`);
@@ -558,7 +558,7 @@ async function main() {
     console.log("\nDeploy complete");
     console.log(`  Frontend: ${siteUrl}`);
     console.log(`  API base: ${apiBase}`);
-    console.log("  Deployed: Firestore rules/indexes, Worker (vbase-api), Firebase Hosting.");
+    console.log("  Deployed: Firestore rules/indexes, Worker (v-base), Firebase Hosting.");
     console.log("  Billing: untouched (Spark plan; no billing account was linked).");
     console.log("\nNext steps:");
     console.log("  1. Firebase console > Authentication > Sign-in method: enable Email/Password (and Google if wanted).");

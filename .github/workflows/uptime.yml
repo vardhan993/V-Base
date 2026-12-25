@@ -2,7 +2,7 @@ name: Uptime check
 
 # Watches the two cloud services from outside: the Cloudflare Worker API and
 # the Firebase Hosting frontend. Configure repository variables VBASE_API_URL
-# (e.g. https://vbase-api.example.workers.dev) and VBASE_SITE_URL
+# (e.g. https://v-base.example.workers.dev) and VBASE_SITE_URL
 # (e.g. https://vbase.web.app). When unset the check logs a notice and exits
 # cleanly.
 

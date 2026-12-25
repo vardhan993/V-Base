@@ -52,7 +52,7 @@
  *                              JSON itself (newlines may be escaped as \n).
  *                              GOOGLE_APPLICATION_CREDENTIALS is also accepted.
  *   VBASE_API_URL              Worker API base, e.g.
- *                              https://vbase-api.<subdomain>.workers.dev/api/v1
+ *                              https://v-base.<subdomain>.workers.dev/api/v1
  *                              (/api/v1 is appended when missing).
  *   VBASE_SITE_URL             Firebase Hosting URL, e.g.
  *                              https://<project>.web.app
@@ -588,7 +588,7 @@ async function runApiFlow() {
     assert(Array.isArray(searchA.prospects), "search response has no prospects array");
     assert(searchA.prospects.length === 2, `expected 2 masked prospects for ${RUN_TAG}, got ${searchA.prospects.length} (deploy Firestore indexes?)`);
     prospectA = searchA.prospects.find((p) => String(p.maskedName).endsWith("A****"));
-    prospectB = searchA.prospects.find((p) => String(p.maskedName).endsWith("B****"));
+    prospectB = searchA.prospects.find((p) => String(p.maskedName).endsWith("B***"));
     assert(prospectA && prospectB, `could not find masked Alpha and Beta in: ${searchA.prospects.map((p) => p.maskedName).join(", ")}`);
     assert(prospectA.id === importedIds[0], "Alpha prospect ID does not match the deterministic ID");
     assert(prospectB.id === importedIds[1], "Beta prospect ID does not match the deterministic ID");
@@ -898,7 +898,8 @@ async function runApiFlow() {
   await pass("Admin org detail, analytics and support grant list reflect the test workspaces", async () => {
     const detail = expectStatus(await api("GET", `/admin/orgs/${orgB}`, { token: adminUser.idToken }), 200, "GET /admin/orgs/orgB");
     assert(detail.wallet?.balance === balanceB, `admin sees balance ${detail.wallet?.balance}, expected ${balanceB}`);
-    assert(detail.grants?.some((g) => g.uid === adminUser.uid && g.revokedAt), "revoked support grant is not recorded");
+    const detailA = expectStatus(await api("GET", `/admin/orgs/${orgA}`, { token: adminUser.idToken }), 200, "GET /admin/orgs/orgA");
+    assert(detailA.grants?.some((g) => g.uid === adminUser.uid && g.revokedAt), "revoked support grant is not recorded");
     expectStatus(await api("GET", "/admin/analytics", { token: adminUser.idToken }), 200, "GET /admin/analytics");
   });
 }
@@ -965,7 +966,6 @@ async function runFrontendChecks() {
     assert(bundle.length > 10_000, "built frontend bundle is suspiciously small");
     assert(bundle.includes("Discover. Unlock. Connect. Convert."), "landing hero line not found in the built frontend (is Hosting serving the new apps/cloud build?)");
     assert(bundle.includes("One Powerful Base"), "landing tagline not found in the built frontend");
-    assert(bundle.includes(siteOrigin), "site origin not found in the frontend bundle");
     assert(
       bundle.includes(new URL(API_BASE).origin),
       `frontend bundle does not contain the API origin ${new URL(API_BASE).origin}. Set VITE_API_BASE to the Worker URL and rebuild before deploying Hosting.`

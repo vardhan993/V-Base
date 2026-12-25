@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { ApiError, randomId, nowIso, todayKey } from "./http";
-import { commit, createWrite, getDoc, incrementTransform, updateWrite } from "./firebase";
+import { commit, createWrite, FsError, getDoc, incrementTransform, updateWrite } from "./firebase";
 import type { Caller, OrgDoc, Permission } from "./types";
 import { can } from "./types";
 import { getConfig } from "./config";
@@ -55,12 +55,32 @@ export async function checkAndCountUsage(env: Env, org: OrgDoc & { id: string },
       used: usage[kind],
     });
   }
-  const current = await getDoc(env, `orgs/${org.id}`);
-  if (!current) return;
-  const currentData = current.data as unknown as OrgDoc;
-  const base = currentData.usage && currentData.usage.day === day ? currentData.usage : { day, searches: 0, unlocks: 0, exports: 0 };
-  const next = { ...base, day, [kind]: (base[kind] || 0) + 1 };
-  await commit(env, [updateWrite(env, `orgs/${org.id}`, { usage: next }, { updateTime: current.updateTime })]);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await getDoc(env, `orgs/${org.id}`);
+    if (!current) return;
+    const currentData = current.data as unknown as OrgDoc;
+    const base = currentData.usage && currentData.usage.day === day ? currentData.usage : { day, searches: 0, unlocks: 0, exports: 0 };
+    if (base[kind] >= limit) {
+      throw new ApiError(429, "LIMIT_REACHED", `Daily ${kind} limit reached (${limit}). Try again tomorrow or contact support.`, {
+        limit,
+        used: base[kind],
+      });
+    }
+    const next = { ...base, day, [kind]: (base[kind] || 0) + 1 };
+    try {
+      await commit(env, [updateWrite(env, `orgs/${org.id}`, { usage: next }, { updateTime: current.updateTime })]);
+      return;
+    } catch (err) {
+      if (
+        err instanceof FsError &&
+        (err.status === 409 || err.status === 400 || err.status === 412 || err.code === "ABORTED" || err.code === "FAILED_PRECONDITION")
+      ) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new ApiError(409, "USAGE_CONFLICT", "The request could not be completed because of concurrent activity. Try again.");
 }
 
 export async function writeAudit(

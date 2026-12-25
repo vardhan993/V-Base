@@ -168,7 +168,7 @@ node scripts/deploy-cloud.mjs
 | 5 | `npm ci` in `api/` and `apps/cloud/`; checks Wrangler and Cloudflare login |
 | 6 | `npm run type-check` in both projects |
 | 7 | Deploys `firestore.rules` and `firestore.indexes.json` |
-| 8 | Uploads `FIREBASE_SERVICE_ACCOUNT` secret, deploys Worker `vbase-api` with production vars, reads the Worker URL |
+| 8 | Uploads `FIREBASE_SERVICE_ACCOUNT` secret, deploys Worker `v-base` with production vars, reads the Worker URL |
 | 9 | Builds `apps/cloud` with `VITE_API_BASE` and the Firebase web config injected, deploys Hosting |
 | 10 | Verifies `GET <api>/health`, `GET <site>/`, security headers, and the CORS preflight from the site origin |
 
@@ -214,7 +214,7 @@ Repository variables (same page → Variables):
 | `FIREBASE_PROJECT_ID` | yes | Firebase project ID |
 | `CLOUDFLARE_ACCOUNT_ID` | yes | Cloudflare account ID (not sensitive) |
 | `VBASE_SITE_URL` | no | Custom Hosting URL (default `https://<project-id>.web.app`) |
-| `VBASE_API_URL` | yes for smoke | Worker API base, e.g. `https://vbase-api.<subdomain>.workers.dev/api/v1` |
+| `VBASE_API_URL` | yes for smoke | Worker API base, e.g. `https://v-base.<subdomain>.workers.dev/api/v1` |
 | `ALLOWED_ORIGINS` | no | Extra browser origins, comma-separated |
 | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_APP_ID` | no | Public web config overrides |
 | `FIREBASE_API_KEY` | no | Web API key for the smoke test (falls back to `VITE_FIREBASE_API_KEY`) |
@@ -230,7 +230,7 @@ The project must already exist with a Firestore `(default)` database and a Web a
 - The script is safe to run again: secret upload, Worker deploy, rules/index deploy, Hosting deploy and builds are repeatable.
 - Firestore rules rollback: restore `firestore.rules` from git and run `firebase deploy --only firestore:rules --project <project-id>` (or re-run the script).
 - Hosting rollback: Firebase console → Hosting → Release history → Roll back.
-- Worker rollback: Cloudflare dashboard → Workers → `vbase-api` → Deployments → Roll back.
+- Worker rollback: Cloudflare dashboard → Workers → `v-base` → Deployments → Roll back.
 
 ---
 
@@ -264,13 +264,13 @@ Console alternative: Firebase console → Authentication → Users → copy the 
 
 ```bash
 # Quick check
-curl https://vbase-api.<subdomain>.workers.dev/api/v1/health
+curl https://v-base.<subdomain>.workers.dev/api/v1/health
 
 # Full end-to-end smoke test (signup, isolation, unlock, replay, admin)
 FIREBASE_PROJECT_ID=<project-id> \
 FIREBASE_API_KEY=<web-api-key> \
 FIREBASE_SERVICE_ACCOUNT=~/.vbase/firebase-sa.json \
-VBASE_API_URL=https://vbase-api.<subdomain>.workers.dev/api/v1 \
+VBASE_API_URL=https://v-base.<subdomain>.workers.dev/api/v1 \
 VBASE_SITE_URL=https://<project-id>.web.app \
 node scripts/smoke-e2e.mjs
 ```

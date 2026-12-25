@@ -272,6 +272,14 @@ const eqFilter = (fieldPath: string, value: unknown) => ({
   },
 });
 
+const arrayContainsFilter = (fieldPath: string, value: unknown) => ({
+  fieldFilter: {
+    field: { fieldPath },
+    op: "ARRAY_CONTAINS",
+    value: typeof value === "boolean" ? { booleanValue: value } : typeof value === "number" ? { integerValue: String(value) } : { stringValue: String(value) },
+  },
+});
+
 function pageParams(c: { req: { query: (k: string) => string | undefined } }): { page: number; pageSize: number } {
   const page = Math.max(1, Math.min(200, Number(c.req.query("page") || 1)));
   const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") || 25)));
@@ -382,7 +390,7 @@ app.get("/crm/:collection", async (c) => {
   const q = (url.searchParams.get("q") || "").trim().toLowerCase();
   if (q) {
     const tokens = tokenize(q).sort((a, b) => b.length - a.length);
-    if (tokens.length) where.push(eqFilter("tokens", tokens[0]));
+    if (tokens.length) where.push(arrayContainsFilter("tokens", tokens[0]));
   }
   const overdue = url.searchParams.get("overdue");
   if (overdue === "true" && name === "tasks") {

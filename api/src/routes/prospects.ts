@@ -27,6 +27,10 @@ const eq = (fieldPath: string, value: unknown) => ({
   fieldFilter: { field: { fieldPath }, op: "EQUAL", value: toValue(value) },
 });
 
+const arrayContains = (fieldPath: string, value: unknown) => ({
+  fieldFilter: { field: { fieldPath }, op: "ARRAY_CONTAINS", value: toValue(value) },
+});
+
 function toValue(value: unknown) {
   if (typeof value === "boolean") return { booleanValue: value };
   if (typeof value === "number") return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
@@ -53,7 +57,7 @@ function searchQuery(params: URLSearchParams, maxPageSize: number) {
   const q = (params.get("q") || "").trim().toLowerCase().slice(0, 100);
   if (q) {
     const tokens = tokenize(q).sort((a, b) => b.length - a.length);
-    if (tokens.length > 0) where.push(eq("tokens", tokens[0]));
+    if (tokens.length > 0) where.push(arrayContains("tokens", tokens[0]));
   }
   const fields: Array<[string, string | null]> = [
     ["industry", params.get("industry")],
@@ -159,7 +163,7 @@ app.get("/prospects/suggest", async (c) => {
           op: "AND",
           filters: [
             eq("active", true),
-            eq("tokens", tokens[0]),
+            arrayContains("tokens", tokens[0]),
             {
               compositeFilter: {
                 op: "OR",
@@ -177,7 +181,7 @@ app.get("/prospects/suggest", async (c) => {
   } catch {
     rows = await runQuery(c.env, {
       from: [{ collectionId: "prospects" }],
-      where: { compositeFilter: { op: "AND", filters: [eq("active", true), eq("tokens", tokens[0])] } },
+      where: { compositeFilter: { op: "AND", filters: [eq("active", true), arrayContains("tokens", tokens[0])] } },
       limit: 6,
     });
   }

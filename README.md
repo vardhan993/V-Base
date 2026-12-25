@@ -180,15 +180,15 @@ npx wrangler secret put FIREBASE_SERVICE_ACCOUNT     # paste the full service-ac
 npx wrangler deploy
 ```
 
-The deploy prints the Worker URL, e.g. `https://vbase-api.<subdomain>.workers.dev`.
+The deploy prints the Worker URL, e.g. `https://v-base.<subdomain>.workers.dev`.
 Health check: `GET /api/v1/health` → `{"status":"ok",...}`.
 
 #### Frontend → Firebase Hosting
 
 ```bash
 cd apps/cloud
-# set VITE_API_BASE=https://vbase-api.<subdomain>.workers.dev/api/v1 in .env.production (or the shell)
-VITE_API_BASE="https://vbase-api.<subdomain>.workers.dev/api/v1" npm run build
+# set VITE_API_BASE=https://v-base.<subdomain>.workers.dev/api/v1 in .env.production (or the shell)
+VITE_API_BASE="https://v-base.<subdomain>.workers.dev/api/v1" npm run build
 cd ../..
 firebase deploy --only hosting        # serves apps/cloud/dist
 ```
@@ -312,7 +312,7 @@ The existing FastAPI/PostgreSQL data is not deleted. To back it up and load it i
   --dsn "$(cat .local-secrets/neon_dsn_asyncpg.txt)" --skip-import
 
 # Backup + import through the admin API
-VBASE_API_URL="https://vbase-api.<subdomain>.workers.dev/api/v1" \
+VBASE_API_URL="https://v-base.<subdomain>.workers.dev/api/v1" \
 VBASE_FIREBASE_API_KEY="..." VBASE_ADMIN_EMAIL="admin@example.com" VBASE_ADMIN_PASSWORD="..." \
 .venv/Scripts/python.exe scripts/migrate_prospects_to_firestore.py \
   --dsn "$(cat .local-secrets/neon_dsn_asyncpg.txt)"
@@ -357,14 +357,14 @@ The script creates its own test users, workspaces, and prospects. By default it 
 $env:FIREBASE_PROJECT_ID="your-project-id"
 $env:FIREBASE_API_KEY="your-web-api-key"
 $env:FIREBASE_SERVICE_ACCOUNT="C:/path/to/service-account.json"
-$env:VBASE_API_URL="https://vbase-api.<subdomain>.workers.dev/api/v1"
+$env:VBASE_API_URL="https://v-base.<subdomain>.workers.dev/api/v1"
 $env:VBASE_SITE_URL="https://<project>.web.app"
 node scripts/smoke-e2e.mjs
 
 # bash
 FIREBASE_PROJECT_ID=your-project-id FIREBASE_API_KEY=your-web-api-key \
 FIREBASE_SERVICE_ACCOUNT=./service-account.json \
-VBASE_API_URL=https://vbase-api.<subdomain>.workers.dev/api/v1 \
+VBASE_API_URL=https://v-base.<subdomain>.workers.dev/api/v1 \
 VBASE_SITE_URL=https://<project>.web.app \
 node scripts/smoke-e2e.mjs
 

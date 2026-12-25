@@ -86,4 +86,5 @@ apps/cloud/.env
 apps/cloud/.env.production
 apps/cloud/dist/
 .firebaserc
+.firebase/
 firebase-debug.log*

@@ -160,12 +160,13 @@ export async function unlockProspect(
     // Re-check under the loop: a concurrent request may have completed the unlock.
     const raceUnlock = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
     if (raceUnlock) {
+      const walletNow = await getWallet(env, orgId, orgData.creditBalance || 0);
       return {
         prospect,
         contact,
         alreadyUnlocked: true,
         charged: 0,
-        balance: wallet.balance,
+        balance: walletNow.balance,
         ledgerId: String(raceUnlock.data.ledgerId || ""),
       };
     }
@@ -174,7 +175,8 @@ export async function unlockProspect(
       if (raceLedger.prospectId !== prospectId || raceLedger.type !== "unlock") {
         throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for a different request.");
       }
-      return { prospect, contact, alreadyUnlocked: true, charged: 0, balance: wallet.balance, ledgerId: key };
+      const walletNow = await getWallet(env, orgId, orgData.creditBalance || 0);
+      return { prospect, contact, alreadyUnlocked: true, charged: 0, balance: walletNow.balance, ledgerId: key };
     }
 
     if (wallet.balance < cost) {
