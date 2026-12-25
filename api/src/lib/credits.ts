@@ -1,16 +1,16 @@
-// Credit wallet, immutable ledger, and the atomic unlock engine.
+// Credit wallet, immutable ledger, commission engine, and the atomic unlock engine.
 //
 // Every balance change uses an atomic Firestore commit with optimistic
 // preconditions:
-//   * the wallet and org documents must still have the updateTime we read,
-//   * the ledger entry ID is the idempotency key and must not exist,
+//   * customer wallet, organization and contributor wallet updateTimes,
+//   * ledger/commission IDs are deterministic and must not exist,
 //   * the unlock document must not exist.
 // A concurrent or replayed request therefore fails its precondition and is
 // re-evaluated: an existing unlock returns without a charge, and a retry with
 // the same idempotency key returns the original result.
 
 import type { Env } from "../env";
-import type { Caller, OrgDoc, WalletDoc } from "./types";
+import type { Caller, OrgDoc, PartnerWalletDoc, WalletDoc } from "./types";
 import { ApiError, nowIso, randomId } from "./http";
 import {
   commit,
@@ -19,13 +19,23 @@ import {
   docName,
   FsError,
   getDoc,
+  getDocs,
+  incrementTransform,
   runQuery,
   updateWrite,
   type Write,
 } from "./firebase";
-import { contactFromPrivate, projectPublicProspect, type ContactDetails, type PublicProspect } from "./prospects";
-import { getConfig, unlockCostFor } from "./config";
+import { contactFromPrivate, hashKey, projectPublicProspect, type ContactDetails, type PublicProspect } from "./prospects";
+import { getConfig, unlockCostFor, type PlatformConfig } from "./config";
 import { bumpStats, writeAudit } from "./access";
+import {
+  calcCommissionForPartner,
+  defaultWallet,
+  financialTxWrite,
+  getPartnerWallet,
+  partnerLedgerWrite,
+  type PartnerDoc,
+} from "./referral";
 
 export type LedgerType = "unlock" | "starter" | "purchase" | "admin_grant" | "promotional" | "admin_adjustment" | "refund" | "reversal";
 
@@ -41,6 +51,13 @@ export interface LedgerEntry {
   reason: string;
   paymentReference?: string;
   reverses?: string;
+  unlockId?: string;
+  partnerId?: string;
+  commissionRateBps?: number;
+  commissionUnits?: number;
+  platformRetainedUnits?: number;
+  currency?: string;
+  conversionRate?: number;
   createdAt: string;
 }
 
@@ -91,6 +108,53 @@ async function findLedgerByKey(env: Env, orgId: string, key: string): Promise<Le
   return doc ? (doc.data as unknown as LedgerEntry) : null;
 }
 
+interface CommissionPlan {
+  partner: PartnerDoc;
+  attribution: Record<string, unknown>;
+  commissionUnits: number;
+  platformRetainedUnits: number;
+  rateBps: number;
+  totalUnits: number;
+  autoApprove: boolean;
+  effectiveRateSource: string;
+  tierId: string;
+}
+
+async function resolveCommission(
+  env: Env,
+  config: PlatformConfig,
+  pubData: Record<string, unknown>,
+  prospectId: string,
+  credits: number,
+  attrDoc: Awaited<ReturnType<typeof getDoc>> = null,
+  partnerDoc: Awaited<ReturnType<typeof getDoc>> = null
+): Promise<CommissionPlan | null> {
+  if (!config.referral.enabled || credits <= 0) return null;
+  const partnerId = String(pubData.contributorPartnerId || "");
+  if (!partnerId) return null;
+  if (String(pubData.leadStatus || "") !== "approved") return null;
+  if (pubData.active === false) return null;
+  const attr = attrDoc ? attrDoc.data : (await getDoc(env, `lead_attribution/${prospectId}`))?.data;
+  if (!attr || attr.locked !== true || attr.status !== "active" || String(attr.partnerId || "") !== partnerId) return null;
+  const resolvedPartnerDoc = partnerDoc || (await getDoc(env, `partners/${partnerId}`));
+  if (!resolvedPartnerDoc) return null;
+  const partner = { ...(resolvedPartnerDoc.data as unknown as PartnerDoc), id: partnerId };
+  if (partner.status !== "active") return null;
+  const calc = calcCommissionForPartner(config, partner, String(pubData.category || "default"), credits);
+  if (calc.commissionUnits <= 0) return null;
+  return {
+    partner,
+    attribution: attr,
+    commissionUnits: calc.commissionUnits,
+    platformRetainedUnits: calc.platformRetainedUnits,
+    rateBps: calc.rateBps,
+    totalUnits: calc.totalUnits,
+    autoApprove: config.referral.commissionApprovalRequired === false,
+    effectiveRateSource: calc.effectiveRateSource,
+    tierId: calc.tierId,
+  };
+}
+
 export async function unlockProspect(
   env: Env,
   caller: Caller,
@@ -105,16 +169,25 @@ export async function unlockProspect(
   const config = await getConfig(env);
   if (config.modules.prospects === false) throw new ApiError(403, "MODULE_DISABLED", "Prospect discovery is disabled by the platform administrator.");
 
-  const [pubDoc, privDoc] = await Promise.all([
-    getDoc(env, `prospects/${prospectId}`),
-    getDoc(env, `prospect_private/${prospectId}`),
-  ]);
-  if (!pubDoc || !privDoc || pubDoc.data.active === false) {
+  const pubDoc = await getDoc(env, `prospects/${prospectId}`);
+  if (!pubDoc || pubDoc.data.active === false) {
     throw new ApiError(404, "PROSPECT_NOT_FOUND", "This prospect is not available for unlocking.");
   }
   const prospect = projectPublicProspect(prospectId, pubDoc.data, config);
   const cost = unlockCostFor(config, String(pubDoc.data.category || "default"));
+  const partnerIdFromPub = String(pubDoc.data.contributorPartnerId || "");
+  const initialPaths = [`prospect_private/${prospectId}`, `lead_attribution/${prospectId}`];
+  if (partnerIdFromPub) initialPaths.push(`partners/${partnerIdFromPub}`);
+  const initialDocs = await getDocs(env, initialPaths);
+  const privDoc = initialDocs[0];
+  const attrDoc = initialDocs[1];
+  const partnerDoc = partnerIdFromPub ? initialDocs[2] : null;
+  if (!privDoc) {
+    throw new ApiError(404, "PROSPECT_NOT_FOUND", "This prospect is not available for unlocking.");
+  }
   const contact = contactFromPrivate(privDoc.data);
+
+  const commissionPlan = await resolveCommission(env, config, pubDoc.data, prospectId, cost, attrDoc, partnerDoc);
 
   // Idempotency replay: if this key already produced an entry, return the result.
   const prior = await findLedgerByKey(env, orgId, key);
@@ -126,7 +199,7 @@ export async function unlockProspect(
     return { prospect, contact, alreadyUnlocked: true, charged: 0, balance: walletNow.balance, ledgerId: key };
   }
 
-  // Already unlocked by this workspace: never charge again.
+  // Already unlocked by this workspace: never charge or pay commission again by default.
   const existingUnlock = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
   if (existingUnlock) {
     const walletNow = await getWallet(env, orgId, caller.org.creditBalance || 0);
@@ -140,11 +213,15 @@ export async function unlockProspect(
     };
   }
 
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const [walletDoc, orgDoc] = await Promise.all([
-      getDoc(env, `orgs/${orgId}/wallet/current`),
-      getDoc(env, `orgs/${orgId}`),
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const loopDocs = await getDocs(env, [
+      `orgs/${orgId}/wallet/current`,
+      `orgs/${orgId}`,
+      `orgs/${orgId}/unlocks/${prospectId}`,
+      `orgs/${orgId}/credit_ledger/${key}`,
     ]);
+    const walletDoc = loopDocs[0];
+    const orgDoc = loopDocs[1];
     if (!orgDoc) throw new ApiError(404, "NO_WORKSPACE", "Workspace not found.");
     const orgData = orgDoc.data as unknown as OrgDoc;
     if (orgData.status === "suspended") throw new ApiError(403, "WORKSPACE_SUSPENDED", "This workspace is suspended.");
@@ -158,7 +235,7 @@ export async function unlockProspect(
     };
 
     // Re-check under the loop: a concurrent request may have completed the unlock.
-    const raceUnlock = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
+    const raceUnlock = loopDocs[2];
     if (raceUnlock) {
       const walletNow = await getWallet(env, orgId, orgData.creditBalance || 0);
       return {
@@ -170,7 +247,7 @@ export async function unlockProspect(
         ledgerId: String(raceUnlock.data.ledgerId || ""),
       };
     }
-    const raceLedger = await findLedgerByKey(env, orgId, key);
+    const raceLedger = loopDocs[3] ? (loopDocs[3].data as unknown as LedgerEntry) : null;
     if (raceLedger) {
       if (raceLedger.prospectId !== prospectId || raceLedger.type !== "unlock") {
         throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for a different request.");
@@ -187,7 +264,16 @@ export async function unlockProspect(
     }
 
     const now = nowIso();
-    const newBalance = wallet.balance - cost;
+    const newBalance = (Number(wallet.balance) || 0) - cost;
+    const unlockId = `un_${hashKey(`${orgId}|${prospectId}|${key}`)}`;
+    const commissionId = commissionPlan ? `comm_${hashKey(`${orgId}|${prospectId}|${key}`)}` : "";
+    const approvalId = commissionPlan && commissionPlan.autoApprove ? `apr_${commissionId}` : "";
+    const commissionUnits = commissionPlan?.commissionUnits || 0;
+    const retainedUnits = commissionPlan?.platformRetainedUnits || 0;
+    const rateBps = commissionPlan?.rateBps || 0;
+    const conversionRate = config.referral.creditToInrPaise;
+    const partnerId = commissionPlan?.partner.id || "";
+
     const entry: LedgerEntry = {
       orgId,
       userId: caller.uid,
@@ -198,6 +284,13 @@ export async function unlockProspect(
       type: "unlock",
       reference: key,
       reason: `Unlock prospect ${prospect.maskedName || prospectId}`,
+      unlockId,
+      partnerId,
+      commissionRateBps: rateBps,
+      commissionUnits,
+      platformRetainedUnits: retainedUnits,
+      currency: "INR",
+      conversionRate,
       createdAt: now,
     };
     const walletPre: Record<string, unknown> = {
@@ -209,9 +302,7 @@ export async function unlockProspect(
       updatedAt: now,
     };
     const writes: Write[] = [
-      walletDoc
-        ? updateWrite(env, `orgs/${orgId}/wallet/current`, walletPre, { updateTime: walletDoc.updateTime })
-        : createWrite(env, `orgs/${orgId}/wallet/current`, walletPre),
+      walletDoc ? updateWrite(env, `orgs/${orgId}/wallet/current`, walletPre, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${orgId}/wallet/current`, walletPre),
       updateWrite(env, `orgs/${orgId}`, { creditBalance: newBalance, updatedAt: now }, { updateTime: orgDoc.updateTime }),
       createWrite(env, `orgs/${orgId}/credit_ledger/${key}`, entry as unknown as Record<string, unknown>),
       createWrite(env, `orgs/${orgId}/unlocks/${prospectId}`, {
@@ -222,21 +313,176 @@ export async function unlockProspect(
         ledgerId: key,
         unlockedAt: now,
         idempotencyKey: key,
+        unlockId,
+        partnerId,
+        commissionId,
+        commissionRateBps: rateBps,
+        commissionUnits,
+        platformRetainedUnits: retainedUnits,
+        currency: "INR",
+        conversionRate,
+      }),
+      financialTxWrite(env, {
+        id: `ft_${unlockId}`,
+        type: "contact_unlock",
+        status: "completed",
+        userId: caller.uid,
+        orgId,
+        partnerId,
+        leadId: prospectId,
+        unlockId,
+        creditsDeducted: cost,
+        commissionRateBps: rateBps,
+        partnerEarningsUnits: commissionUnits,
+        platformRetainedUnits: retainedUnits,
+        currency: "INR",
+        conversionRate,
+        reason: `Unlock prospect ${prospect.maskedName || prospectId}`,
+        relatedTransactionId: commissionId,
+        createdAt: now,
       }),
     ];
+
+    if (commissionPlan) {
+      // Contributor wallet update must be part of the same atomic commit as the
+      // customer charge. A missing wallet is created; an existing wallet uses
+      // its updateTime precondition so concurrent changes are retried.
+      const pw = await getPartnerWallet(env, partnerId);
+      const previous: PartnerWalletDoc = { ...defaultWallet(now), ...pw.wallet };
+      const nextWallet: PartnerWalletDoc = {
+        ...previous,
+        pendingUnits: (previous.pendingUnits || 0) + (commissionPlan.autoApprove ? 0 : commissionUnits),
+        approvedUnits: (previous.approvedUnits || 0) + (commissionPlan.autoApprove ? commissionUnits : 0),
+        lifetimeUnits: (previous.lifetimeUnits || 0) + commissionUnits,
+        updatedAt: now,
+      };
+      writes.push(
+        pw.doc
+          ? updateWrite(env, `partners/${partnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime })
+          : createWrite(env, `partners/${partnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>)
+      );
+      writes.push(
+        partnerLedgerWrite(env, partnerId, commissionId, {
+          uid: commissionPlan.partner.uid,
+          orgId,
+          customerUserId: caller.uid,
+          leadId: prospectId,
+          unlockId,
+          type: "contributor_commission",
+          status: commissionPlan.autoApprove ? "approved" : "pending",
+          creditsDeducted: cost,
+          commissionRateBps: rateBps,
+          commissionUnits,
+          platformRetainedUnits: retainedUnits,
+          partnerEarningsUnits: commissionUnits,
+          totalUnits: commissionPlan.totalUnits,
+          currency: "INR",
+          conversionRatePaisePerCredit: conversionRate,
+          rateSource: commissionPlan.effectiveRateSource,
+          tierId: commissionPlan.tierId,
+          reason: `Commission for paid unlock of lead ${prospectId}`,
+          relatedId: "",
+          createdAt: now,
+          createdBy: "system",
+        })
+      );
+      writes.push(
+        financialTxWrite(env, {
+          id: `ft_${commissionId}`,
+          type: "contributor_commission",
+          status: commissionPlan.autoApprove ? "approved" : "pending",
+          userId: caller.uid,
+          orgId,
+          partnerId,
+          leadId: prospectId,
+          unlockId,
+          creditsDeducted: cost,
+          commissionRateBps: rateBps,
+          partnerEarningsUnits: commissionUnits,
+          platformRetainedUnits: retainedUnits,
+          currency: "INR",
+          conversionRate,
+          reason: `Contributor commission for unlock ${unlockId}`,
+          createdAt: now,
+        })
+      );
+      if (commissionPlan.autoApprove) {
+        writes.push(
+          partnerLedgerWrite(env, partnerId, approvalId, {
+            uid: commissionPlan.partner.uid,
+            orgId,
+            customerUserId: caller.uid,
+            leadId: prospectId,
+            unlockId,
+            type: "commission_approval",
+            status: "approved",
+            creditsDeducted: 0,
+            commissionRateBps: rateBps,
+            commissionUnits,
+            platformRetainedUnits: 0,
+            partnerEarningsUnits: 0,
+            currency: "INR",
+            conversionRatePaisePerCredit: conversionRate,
+            reason: "Auto-approved by configured commission rules",
+            relatedId: commissionId,
+            createdAt: now,
+            createdBy: "system:auto",
+          })
+        );
+        writes.push(
+          financialTxWrite(env, {
+            id: `ft_${approvalId}`,
+            type: "commission_approval",
+            status: "approved",
+            userId: caller.uid,
+            orgId,
+            partnerId,
+            leadId: prospectId,
+            unlockId,
+            commissionRateBps: rateBps,
+            commissionUnits,
+            partnerEarningsUnits: 0,
+            platformRetainedUnits: 0,
+            currency: "INR",
+            conversionRate,
+            reason: "Auto-approved by configured commission rules",
+            relatedTransactionId: commissionId,
+            createdAt: now,
+            createdBy: "system:auto",
+          })
+        );
+      }
+      writes.push(
+        incrementTransform(env, `prospects/${prospectId}`, {
+          unlockCount: 1,
+          totalCommissionUnits: commissionUnits,
+          totalPlatformRetainedUnits: retainedUnits,
+        })
+      );
+    }
+
     try {
       await commit(env, writes);
     } catch (err) {
+      console.error("unlock commit failed", err);
       if (isRetryable(err)) continue;
       throw err;
     }
 
-    await writeAudit(env, orgId, caller, "prospect.unlocked", prospectId, { credits: cost, balance: newBalance, idempotencyKey: key });
-    await bumpStats(env, { unlocks: 1, creditsConsumed: cost });
+    await writeAudit(env, orgId, caller, "prospect.unlocked", prospectId, {
+      credits: cost,
+      balance: newBalance,
+      idempotencyKey: key,
+      unlockId,
+      partnerId,
+      commissionUnits,
+      platformRetainedUnits: retainedUnits,
+    });
     return { prospect, contact, alreadyUnlocked: false, charged: cost, balance: newBalance, ledgerId: key };
   }
   throw new ApiError(409, "UNLOCK_RETRY", "The unlock could not be completed because of concurrent activity. Try again.");
 }
+
 
 export type AdjustAction = "grant" | "promotional" | "deduct" | "refund" | "purchase";
 
@@ -262,6 +508,14 @@ const ACTION_TYPE: Record<AdjustAction, LedgerType> = {
   deduct: "admin_adjustment",
   refund: "refund",
   purchase: "purchase",
+};
+
+const GLOBAL_ACTION_TYPE: Record<AdjustAction, string> = {
+  grant: "admin_credit_allocation",
+  promotional: "admin_credit_allocation",
+  deduct: "admin_adjustment",
+  refund: "refund",
+  purchase: "credit_purchase",
 };
 
 export async function adjustCredits(
@@ -328,11 +582,28 @@ export async function adjustCredits(
       createdAt: now,
     };
     const writes: Write[] = [
-      walletDoc
-        ? updateWrite(env, `orgs/${input.orgId}/wallet/current`, nextWallet, { updateTime: walletDoc.updateTime })
-        : createWrite(env, `orgs/${input.orgId}/wallet/current`, nextWallet),
+      walletDoc ? updateWrite(env, `orgs/${input.orgId}/wallet/current`, nextWallet, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${input.orgId}/wallet/current`, nextWallet),
       updateWrite(env, `orgs/${input.orgId}`, { creditBalance: newBalance, updatedAt: now }, { updateTime: freshOrg.updateTime }),
       createWrite(env, `orgs/${input.orgId}/credit_ledger/${ledgerId}`, entry as unknown as Record<string, unknown>),
+      financialTxWrite(env, {
+        id: `ft_${ledgerId}`,
+        type: GLOBAL_ACTION_TYPE[input.action],
+        status: "completed",
+        userId: actor.uid,
+        orgId: input.orgId,
+        creditsDeducted: delta < 0 ? credits : 0,
+        currency: "INR",
+        reason: entry.reason,
+        paymentReference: input.paymentReference || "",
+        createdAt: now,
+        extra: {
+          creditsAdded: delta > 0 ? credits : 0,
+          previousBalance: wallet.balance,
+          newBalance,
+          action: input.action,
+          amountPaid: Math.round((input.amountPaid || 0) * 100) / 100,
+        },
+      }),
     ];
     try {
       await commit(env, writes);
@@ -367,7 +638,7 @@ export async function reverseLedgerEntry(
   orgId: string,
   ledgerId: string,
   reason: string
-): Promise<{ balance: number; reversalId: string }> {
+): Promise<{ balance: number; reversalId: string; commissionReversedUnits?: number }> {
   if (!reason || reason.trim().length < 3) throw new ApiError(400, "REASON_REQUIRED", "A reason is required to reverse an entry.");
   const originalDoc = await getDoc(env, `orgs/${orgId}/credit_ledger/${ledgerId}`);
   if (!originalDoc) throw new ApiError(404, "NOT_FOUND", "Ledger entry not found.");
@@ -384,7 +655,27 @@ export async function reverseLedgerEntry(
   );
   if (already.length > 0) throw new ApiError(409, "ALREADY_REVERSED", "This ledger entry was already reversed.");
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  // Commission that belongs to an unlock must be reversed with the refund.
+  const unlockDoc = original.type === "unlock" && original.prospectId ? await getDoc(env, `orgs/${orgId}/unlocks/${original.prospectId}`) : null;
+  const unlockData = (unlockDoc?.data || {}) as Record<string, unknown>;
+  const partnerId = String(unlockData.partnerId || "");
+  const commissionId = String(unlockData.commissionId || "");
+  const commissionUnits = Number(unlockData.commissionUnits || 0);
+  let commissionEntry: Record<string, unknown> | null = null;
+  let approvalExists = false;
+  let reversalExists = false;
+  if (partnerId && commissionId && commissionUnits > 0) {
+    const [commDoc, aprDoc, revDoc] = await getDocs(env, [
+      `partners/${partnerId}/ledger/${commissionId}`,
+      `partners/${partnerId}/ledger/apr_${commissionId}`,
+      `partners/${partnerId}/ledger/rev_${commissionId}`,
+    ]);
+    commissionEntry = commDoc ? (commDoc.data as Record<string, unknown>) : null;
+    approvalExists = Boolean(aprDoc) || String(commissionEntry?.status || "") === "approved";
+    reversalExists = Boolean(revDoc);
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
     const walletDoc = await getDoc(env, `orgs/${orgId}/wallet/current`);
     const orgDoc = await getDoc(env, `orgs/${orgId}`);
     if (!orgDoc) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
@@ -397,8 +688,6 @@ export async function reverseLedgerEntry(
       granted: 0,
       updatedAt: nowIso(),
     };
-    // Unlock and deduct entries took credits away, so reversing them adds back.
-    // Grants/promotional/purchase/refund entries added credits, so reversing removes.
     const delta = original.type === "unlock" || original.type === "admin_adjustment" ? original.credits : -original.credits;
     const newBalance = wallet.balance + delta;
     if (newBalance < 0) {
@@ -423,12 +712,98 @@ export async function reverseLedgerEntry(
       createdAt: now,
     };
     const writes: Write[] = [
-      walletDoc
-        ? updateWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }, { updateTime: walletDoc.updateTime })
-        : createWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }),
+      walletDoc ? updateWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }),
       updateWrite(env, `orgs/${orgId}`, { creditBalance: newBalance, updatedAt: now }, { updateTime: orgDoc.updateTime }),
       createWrite(env, `orgs/${orgId}/credit_ledger/${reversalId}`, entry as unknown as Record<string, unknown>),
+      financialTxWrite(env, {
+        id: `ft_${reversalId}`,
+        type: original.type === "unlock" ? "refund" : "reversal",
+        status: "completed",
+        userId: actor.uid,
+        orgId,
+        partnerId,
+        leadId: original.prospectId || "",
+        unlockId: String(unlockData.unlockId || ""),
+        creditsDeducted: delta < 0 ? Math.abs(delta) : 0,
+        currency: "INR",
+        conversionRate: Number(commissionEntry?.conversionRatePaisePerCredit || 0),
+        reason: reason.trim().slice(0, 300),
+        relatedTransactionId: ledgerId,
+        createdAt: now,
+        extra: { creditsAdded: delta > 0 ? delta : 0, reverses: ledgerId },
+      }),
     ];
+
+    let reversedUnits = 0;
+    if (partnerId && commissionId && commissionUnits > 0 && !reversalExists) {
+      const pw = await getPartnerWallet(env, partnerId);
+      if (!pw.doc) throw new ApiError(409, "COMMISSION_WALLET_MISSING", "The contributor wallet could not be found for the commission reversal.");
+      const current: PartnerWalletDoc = { ...defaultWallet(now), ...pw.wallet };
+      const next: PartnerWalletDoc = { ...current };
+      if (approvalExists) {
+        const available = Math.max(0, (current.approvedUnits || 0) - (current.reservedUnits || 0));
+        if (available < commissionUnits) {
+          throw new ApiError(409, "COMMISSION_FUNDS_LOCKED", "The contributor commission is reserved or already paid. Resolve that withdrawal before refunding this unlock.");
+        }
+        next.approvedUnits = (current.approvedUnits || 0) - commissionUnits;
+      } else {
+        if ((current.pendingUnits || 0) < commissionUnits) {
+          throw new ApiError(409, "COMMISSION_FUNDS_LOCKED", "The contributor commission is no longer pending and cannot be reversed automatically.");
+        }
+        next.pendingUnits = (current.pendingUnits || 0) - commissionUnits;
+      }
+      next.reversedUnits = (current.reversedUnits || 0) + commissionUnits;
+      next.updatedAt = now;
+      reversedUnits = commissionUnits;
+      const conversionRate = Number(commissionEntry?.conversionRatePaisePerCredit || 0);
+      writes.push(updateWrite(env, `partners/${partnerId}/wallet/current`, next as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime }));
+      writes.push(
+        partnerLedgerWrite(env, partnerId, `rev_${commissionId}`, {
+          uid: String(commissionEntry?.uid || ""),
+          orgId,
+          customerUserId: actor.uid,
+          leadId: original.prospectId || "",
+          unlockId: String(unlockData.unlockId || ""),
+          type: "reversal",
+          status: "completed",
+          creditsDeducted: 0,
+          commissionRateBps: Number(commissionEntry?.commissionRateBps || 0),
+          commissionUnits,
+          platformRetainedUnits: -Number(commissionEntry?.platformRetainedUnits || 0),
+          partnerEarningsUnits: -commissionUnits,
+          currency: "INR",
+          conversionRatePaisePerCredit: conversionRate,
+          reason: reason.trim().slice(0, 300),
+          relatedId: commissionId,
+          reverses: commissionId,
+          createdAt: now,
+          createdBy: actor.uid,
+        })
+      );
+      writes.push(
+        financialTxWrite(env, {
+          id: `ft_rev_${commissionId}`,
+          type: "reversal",
+          status: "completed",
+          userId: actor.uid,
+          orgId,
+          partnerId,
+          leadId: original.prospectId || "",
+          unlockId: String(unlockData.unlockId || ""),
+          creditsDeducted: 0,
+          commissionRateBps: Number(commissionEntry?.commissionRateBps || 0),
+          partnerEarningsUnits: -commissionUnits,
+          platformRetainedUnits: -Number(commissionEntry?.platformRetainedUnits || 0),
+          currency: "INR",
+          conversionRate,
+          reason: reason.trim().slice(0, 300),
+          relatedTransactionId: commissionId,
+          createdAt: now,
+          createdBy: actor.uid,
+        })
+      );
+    }
+
     if (original.type === "unlock" && original.prospectId) {
       writes.push({ delete: docName(env, `orgs/${orgId}/unlocks/${original.prospectId}`) });
     }
@@ -438,11 +813,109 @@ export async function reverseLedgerEntry(
       if (isRetryable(err)) continue;
       throw err;
     }
-    await writeAudit(env, orgId, actor, "credits.reversed", reversalId, { originalEntry: ledgerId, delta, reason });
+    await writeAudit(env, orgId, actor, "credits.reversed", reversalId, {
+      originalEntry: ledgerId,
+      delta,
+      reason,
+      partnerId,
+      commissionReversedUnits: reversedUnits,
+    });
     await bumpStats(env, { creditsIssued: delta > 0 ? delta : 0, creditsConsumed: delta < 0 ? -delta : 0 });
-    return { balance: newBalance, reversalId };
+    return { balance: newBalance, reversalId, ...(reversedUnits ? { commissionReversedUnits: reversedUnits } : {}) };
   }
   throw new ApiError(409, "ADJUST_RETRY", "The reversal hit concurrent activity. Try again.");
+}
+
+export async function approvePartnerCommission(
+  env: Env,
+  actor: { uid: string; email: string },
+  partnerId: string,
+  entryId: string,
+  reason = "Commission approved"
+): Promise<{ ok: true; alreadyApproved?: boolean; commissionUnits: number }> {
+  if (!partnerId || !entryId) throw new ApiError(400, "INVALID_REQUEST", "partnerId and entryId are required.");
+  const commissionDoc = await getDoc(env, `partners/${partnerId}/ledger/${entryId}`);
+  if (!commissionDoc) throw new ApiError(404, "NOT_FOUND", "Commission entry not found.");
+  const commission = commissionDoc.data as Record<string, unknown>;
+  if (commission.type !== "contributor_commission") throw new ApiError(400, "INVALID_ACTION", "This ledger entry is not a contributor commission.");
+  const units = Number(commission.commissionUnits || 0);
+  if (units <= 0) throw new ApiError(400, "INVALID_ACTION", "This commission has no earnings to approve.");
+  const [approvalDoc, reversalDoc] = await getDocs(env, [`partners/${partnerId}/ledger/apr_${entryId}`, `partners/${partnerId}/ledger/rev_${entryId}`]);
+  if (reversalDoc || commission.status === "reversed") throw new ApiError(409, "ALREADY_REVERSED", "This commission was reversed and cannot be approved.");
+  if (approvalDoc || commission.status === "approved") return { ok: true, alreadyApproved: true, commissionUnits: units };
+
+  const partnerDoc = await getDoc(env, `partners/${partnerId}`);
+  if (!partnerDoc) throw new ApiError(404, "NOT_FOUND", "Partner not found.");
+  const partner = { ...(partnerDoc.data as unknown as PartnerDoc), id: partnerId };
+  if (partner.status !== "active") throw new ApiError(409, "PARTNER_NOT_ACTIVE", "Only commissions for active partners can be approved.");
+  if (String(commission.status || "pending") !== "pending") throw new ApiError(409, "INVALID_STATUS", "This commission is not pending approval.");
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const pw = await getPartnerWallet(env, partnerId);
+    if (!pw.doc) throw new ApiError(404, "NOT_FOUND", "Partner wallet not found.");
+    const current: PartnerWalletDoc = { ...defaultWallet(), ...pw.wallet };
+    if ((current.pendingUnits || 0) < units) throw new ApiError(409, "INSUFFICIENT_PENDING", "Pending earnings are lower than this commission.");
+    const now = nowIso();
+    const next: PartnerWalletDoc = {
+      ...current,
+      pendingUnits: (current.pendingUnits || 0) - units,
+      approvedUnits: (current.approvedUnits || 0) + units,
+      updatedAt: now,
+    };
+    const approvalId = `apr_${entryId}`;
+    const conversionRate = Number(commission.conversionRatePaisePerCredit || 0);
+    const writes: Write[] = [
+      updateWrite(env, `partners/${partnerId}/wallet/current`, next as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime }),
+      partnerLedgerWrite(env, partnerId, approvalId, {
+        uid: partner.uid,
+        orgId: String(commission.orgId || ""),
+        customerUserId: String(commission.customerUserId || ""),
+        leadId: String(commission.leadId || ""),
+        unlockId: String(commission.unlockId || ""),
+        type: "commission_approval",
+        status: "approved",
+        creditsDeducted: 0,
+        commissionRateBps: Number(commission.commissionRateBps || 0),
+        commissionUnits: units,
+        platformRetainedUnits: 0,
+        partnerEarningsUnits: 0,
+        currency: "INR",
+        conversionRatePaisePerCredit: conversionRate,
+        reason: reason.trim().slice(0, 300),
+        relatedId: entryId,
+        createdAt: now,
+        createdBy: actor.uid,
+      }),
+      financialTxWrite(env, {
+        id: `ft_${approvalId}`,
+        type: "commission_approval",
+        status: "approved",
+        userId: actor.uid,
+        orgId: String(commission.orgId || ""),
+        partnerId,
+        leadId: String(commission.leadId || ""),
+        unlockId: String(commission.unlockId || ""),
+        commissionRateBps: Number(commission.commissionRateBps || 0),
+        commissionUnits: units,
+        partnerEarningsUnits: 0,
+        platformRetainedUnits: 0,
+        currency: "INR",
+        conversionRate,
+        reason: reason.trim().slice(0, 300),
+        relatedTransactionId: entryId,
+        createdAt: now,
+        createdBy: actor.uid,
+      }),
+    ];
+    try {
+      await commit(env, writes);
+    } catch (err) {
+      if (isRetryable(err)) continue;
+      throw err;
+    }
+    return { ok: true, commissionUnits: units };
+  }
+  throw new ApiError(409, "ADJUST_RETRY", "The approval hit concurrent activity. Try again.");
 }
 
 void deleteDoc;

@@ -7,17 +7,22 @@ import {
   ChevronDown,
   Clock,
   CreditCard,
+  FileText,
   Kanban,
   LayoutDashboard,
   LifeBuoy,
   ListChecks,
   LogOut,
+  Mail,
+  Megaphone,
   Menu,
+  Package,
   Search,
   Settings,
   Shield,
   Sparkles,
   Target,
+  TrendingUp,
   Unlock,
   UserPlus,
   Users,
@@ -48,9 +53,16 @@ const CRM_NAV: NavItem[] = [
   { to: "/app/contacts", label: "Contacts", icon: <Users className="h-4 w-4" /> },
   { to: "/app/companies", label: "Companies", icon: <Building2 className="h-4 w-4" /> },
   { to: "/app/leads", label: "Leads", icon: <Target className="h-4 w-4" /> },
+  { to: "/app/opportunities", label: "Deals", icon: <Target className="h-4 w-4" /> },
   { to: "/app/pipeline", label: "Pipeline", icon: <Kanban className="h-4 w-4" /> },
   { to: "/app/tasks", label: "Tasks", icon: <ListChecks className="h-4 w-4" /> },
   { to: "/app/activities", label: "Activities", icon: <Clock className="h-4 w-4" /> },
+  { to: "/app/crm-tools", label: "CRM tools", icon: <TrendingUp className="h-4 w-4" /> },
+  { to: "/app/search", label: "Advanced search", icon: <Search className="h-4 w-4" /> },
+  { to: "/app/products", label: "Products", icon: <Package className="h-4 w-4" /> },
+  { to: "/app/quotes", label: "Quotes", icon: <FileText className="h-4 w-4" /> },
+  { to: "/app/campaigns", label: "Campaigns", icon: <Megaphone className="h-4 w-4" /> },
+  { to: "/app/sequences", label: "Sequences", icon: <Mail className="h-4 w-4" /> },
 ];
 
 const WORKSPACE_NAV: NavItem[] = [
@@ -207,7 +219,10 @@ export function AppLayout() {
         {renderNav(MAIN_NAV)}
         {me.platform.modules.crm !== false && renderNav(CRM_NAV, "CRM")}
         {renderNav(WORKSPACE_NAV, "Workspace")}
-        {me.isPlatformAdmin && renderNav([{ to: "/admin", label: "Super Admin", icon: <Shield className="h-4 w-4" /> }], "Platform")}
+        {me.isPlatformAdmin && renderNav([
+          { to: "/admin", label: "Super Admin", icon: <Shield className="h-4 w-4" />, end: true },
+          { to: "/admin/referrals", label: "Referral center", icon: <Users className="h-4 w-4" /> },
+        ], "Platform")}
       </nav>
       <div className="border-t border-slate-200 p-4">
         <div className={cn("rounded-xl p-3", lowBalance ? "bg-amber-50" : "bg-indigo-50/70")}>
@@ -271,6 +286,11 @@ export function AppLayout() {
                       <p className="truncate text-xs text-slate-500">{me.user.email}</p>
                       {!me.user.emailVerified && <Badge tone="amber" className="mt-1">Email not verified</Badge>}
                     </div>
+                    {me.partner && (
+                      <NavLink to="/partner" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-indigo-700 hover:bg-indigo-50" onClick={() => setUserMenu(false)}>
+                        <Users className="h-4 w-4" /> Partner dashboard
+                      </NavLink>
+                    )}
                     <button
                       onClick={async () => {
                         setUserMenu(false);

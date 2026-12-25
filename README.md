@@ -17,6 +17,9 @@ The commercial stack runs on free tiers only:
 | Privileged Firestore access | Firestore REST API with a Google service account held in Cloudflare secrets |
 | Legacy stack (preserved) | `apps/web` + `backend` (FastAPI/PostgreSQL) — kept as the legacy app and data source; Render deployment config removed; not used by the new product |
 
+**Canonical live site:** https://v-basedb.web.app (API: `https://v-base.chitralakeerthivardhan.workers.dev/api/v1`).
+The old address `https://vbasecrm.freebuff.page/` is a separate, earlier deployment of the preserved `apps/web` + `backend` stack on Freebuff Sites / Render / Neon. Its CRM features have been ported to the new Firebase + Cloudflare Workers app; the legacy folders are kept for reference and data migration only.
+
 Nothing here enables paid billing. A feature that needs a paid plan is labelled as such.
 
 ---
@@ -40,8 +43,11 @@ api/                        Cloudflare Worker backend (Hono + TypeScript)
 
 apps/cloud/                 Commercial frontend (React + Vite + TypeScript)
   src/pages/                Landing, pricing, legal, help, auth, onboarding, dashboard,
-                            prospects, unlocked, CRM (records + Kanban), credits, team,
-                            settings (backup + import), support, Super Admin
+                            prospects, unlocked, CRM (records + Kanban), CRM tools
+                            (reports, quality, duplicates, tags, saved views, scoring,
+                            automation), advanced search, products, quotes, campaigns,
+                            sequences, credits, team, settings (backup + import),
+                            support, Super Admin, partner dashboard and referral admin
   src/components/           App layout, command palette (Ctrl+K), shadcn-style UI kit
   src/lib/                  Firebase client, API client, auth context, types, utils
   .env.example              Firebase web config + API base URL

@@ -10,8 +10,11 @@ import orgRoutes from "./routes/orgs";
 import prospectRoutes from "./routes/prospects";
 import creditRoutes from "./routes/credits";
 import crmRoutes from "./routes/crm";
+import crmToolsRoutes from "./routes/crm-tools";
 import supportRoutes from "./routes/support";
 import adminRoutes from "./routes/admin";
+import adminReferralRoutes from "./routes/admin-referrals";
+import partnerRoutes from "./routes/partner";
 import exportRoutes from "./routes/export";
 import importRoutes from "./routes/import";
 
@@ -63,9 +66,12 @@ app.route("/api/v1", authRoutes);
 app.route("/api/v1", orgRoutes);
 app.route("/api/v1", prospectRoutes);
 app.route("/api/v1", creditRoutes);
+app.route("/api/v1", crmToolsRoutes);
 app.route("/api/v1", crmRoutes);
 app.route("/api/v1", supportRoutes);
 app.route("/api/v1", adminRoutes);
+app.route("/api/v1", adminReferralRoutes);
+app.route("/api/v1", partnerRoutes);
 app.route("/api/v1", exportRoutes);
 app.route("/api/v1", importRoutes);
 

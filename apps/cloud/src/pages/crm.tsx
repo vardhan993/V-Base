@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { Building2, Clock, Kanban, ListChecks, Pencil, Plus, Search, Target, Trash2, Users } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Building2, Clock, FileText, Kanban, ListChecks, Mail, Megaphone, Package, Pencil, Plus, Search, Target, Trash2, Users } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
@@ -33,6 +33,7 @@ interface CollectionConfig {
   filterOptions?: string[];
   fields: FieldDef[];
   columns: Array<{ key: string; label: string; render?: (row: CrmRecord) => React.ReactNode }>;
+  notice?: string;
 }
 
 const CONFIG: Record<CrmCollection, CollectionConfig> = {
@@ -177,6 +178,8 @@ const CONFIG: Record<CrmCollection, CollectionConfig> = {
       { key: "subject", label: "Subject", type: "text", required: true },
       { key: "type", label: "Type", type: "select", options: ACTIVITY_TYPES },
       { key: "occurredAt", label: "Date", type: "date" },
+      { key: "relatedType", label: "Related record type (optional)", type: "text" },
+      { key: "relatedId", label: "Related record ID (optional)", type: "text" },
       { key: "body", label: "Details", type: "textarea", full: true },
     ],
     columns: [
@@ -185,6 +188,107 @@ const CONFIG: Record<CrmCollection, CollectionConfig> = {
       { key: "occurredAt", label: "Date", render: (r) => formatDate(r.occurredAt) },
       { key: "userName", label: "Logged by" },
       { key: "body", label: "Details" },
+    ],
+  },
+  products: {
+    title: "Products",
+    singular: "Product",
+    icon: <Package className="h-5 w-5" />,
+    fields: [
+      { key: "name", label: "Product or service", type: "text", required: true },
+      { key: "sku", label: "SKU", type: "text" },
+      { key: "category", label: "Category", type: "text" },
+      { key: "price", label: "Unit price", type: "number" },
+      { key: "currency", label: "Currency", type: "text" },
+      { key: "taxPercent", label: "Tax %", type: "number" },
+      { key: "description", label: "Description", type: "textarea", full: true },
+      { key: "notes", label: "Notes", type: "textarea", full: true },
+    ],
+    columns: [
+      { key: "name", label: "Product" },
+      { key: "sku", label: "SKU" },
+      { key: "category", label: "Category" },
+      { key: "price", label: "Price", render: (r) => `${Number(r.price || 0).toLocaleString()} ${String(r.currency || "")}` },
+      { key: "taxPercent", label: "Tax %", render: (r) => `${Number(r.taxPercent || 0)}%` },
+    ],
+  },
+  quotes: {
+    title: "Quotes",
+    singular: "Quote",
+    icon: <FileText className="h-5 w-5" />,
+    filterKey: "status",
+    filterOptions: ["Draft", "Sent", "Accepted", "Rejected", "Expired"],
+    fields: [
+      { key: "title", label: "Quote title", type: "text", required: true },
+      { key: "quoteNumber", label: "Quote number", type: "text" },
+      { key: "company", label: "Company", type: "text" },
+      { key: "opportunityId", label: "Linked opportunity ID", type: "text" },
+      { key: "status", label: "Status", type: "select", options: ["Draft", "Sent", "Accepted", "Rejected", "Expired"] },
+      { key: "currency", label: "Currency", type: "text" },
+      { key: "subtotal", label: "Subtotal", type: "number" },
+      { key: "taxPercent", label: "Tax %", type: "number" },
+      { key: "total", label: "Total", type: "number" },
+      { key: "validUntil", label: "Valid until", type: "date" },
+      { key: "notes", label: "Notes", type: "textarea", full: true },
+    ],
+    columns: [
+      { key: "title", label: "Quote" },
+      { key: "quoteNumber", label: "Number" },
+      { key: "company", label: "Company" },
+      { key: "status", label: "Status", render: (r) => <Badge tone={statusTone(String(r.status || ""))}>{String(r.status || "Draft")}</Badge> },
+      { key: "total", label: "Total", render: (r) => `${Number(r.total || 0).toLocaleString()} ${String(r.currency || "")}` },
+      { key: "validUntil", label: "Valid until", render: (r) => formatDate(r.validUntil) },
+    ],
+  },
+  campaigns: {
+    title: "Campaigns",
+    singular: "Campaign",
+    icon: <Megaphone className="h-5 w-5" />,
+    filterKey: "status",
+    filterOptions: ["Draft", "Active", "Paused", "Completed"],
+    notice: "Campaigns track audience, budget and status in V-Base. Automatic email sending stays off until an email provider is configured; record outreach manually in Activities.",
+    fields: [
+      { key: "name", label: "Campaign name", type: "text", required: true },
+      { key: "channel", label: "Channel", type: "select", options: ["Email", "LinkedIn", "Phone", "Event"] },
+      { key: "status", label: "Status", type: "select", options: ["Draft", "Active", "Paused", "Completed"] },
+      { key: "audienceTag", label: "Audience tag", type: "text" },
+      { key: "goal", label: "Goal", type: "text" },
+      { key: "startDate", label: "Start date", type: "date" },
+      { key: "endDate", label: "End date", type: "date" },
+      { key: "budget", label: "Budget", type: "number" },
+      { key: "notes", label: "Notes", type: "textarea", full: true },
+    ],
+    columns: [
+      { key: "name", label: "Campaign" },
+      { key: "channel", label: "Channel" },
+      { key: "status", label: "Status", render: (r) => <Badge tone={statusTone(String(r.status || ""))}>{String(r.status || "Draft")}</Badge> },
+      { key: "audienceTag", label: "Audience" },
+      { key: "startDate", label: "Start", render: (r) => formatDate(r.startDate) },
+      { key: "endDate", label: "End", render: (r) => formatDate(r.endDate) },
+    ],
+  },
+  sequences: {
+    title: "Sequences",
+    singular: "Sequence",
+    icon: <Mail className="h-5 w-5" />,
+    filterKey: "status",
+    filterOptions: ["Draft", "Active", "Paused"],
+    notice: "Sequences store approved follow-up steps for your team. Automatic scheduled email dispatch is not enabled on the free plan; use the steps with your own email client and log each touch in Activities.",
+    fields: [
+      { key: "name", label: "Sequence name", type: "text", required: true },
+      { key: "description", label: "Purpose", type: "text" },
+      { key: "status", label: "Status", type: "select", options: ["Draft", "Active", "Paused"] },
+      { key: "audienceTag", label: "Audience tag", type: "text" },
+      { key: "stepsCount", label: "Number of steps", type: "number" },
+      { key: "stepsText", label: "Steps and message templates", type: "textarea", full: true },
+      { key: "notes", label: "Notes", type: "textarea", full: true },
+    ],
+    columns: [
+      { key: "name", label: "Sequence" },
+      { key: "status", label: "Status", render: (r) => <Badge tone={statusTone(String(r.status || ""))}>{String(r.status || "Draft")}</Badge> },
+      { key: "audienceTag", label: "Audience" },
+      { key: "stepsCount", label: "Steps" },
+      { key: "description", label: "Purpose" },
     ],
   },
 };
@@ -229,7 +333,12 @@ export function EntityFormModal({
   onSaved: () => void;
 }) {
   const config = CONFIG[collection];
+  const { me } = useAuth();
+  const customFieldLabels = collection === "contacts" || collection === "companies"
+    ? (Array.isArray(me?.org?.settings?.customFields) ? (me.org.settings.customFields as unknown[]).map(String).filter(Boolean) : [])
+    : [];
   const [state, setState] = useState<Record<string, string>>(() => toFormState(config.fields, record));
+  const [customState, setCustomState] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -237,17 +346,20 @@ export function EntityFormModal({
   useEffect(() => {
     if (open) {
       setState(toFormState(config.fields, record));
+      const existingCustom = (record?.customFields as Record<string, unknown> | undefined) || {};
+      setCustomState(Object.fromEntries(customFieldLabels.map((label) => [label, String(existingCustom[label] ?? "")])));
       setError("");
       setDuplicate(null);
     }
-  }, [open, record, config.fields]);
+  }, [open, record, config.fields, customFieldLabels.join("|")]);
 
   const submit = async (e: FormEvent, allowDuplicate = false) => {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const payload = { ...toPayload(config.fields, state), ...(allowDuplicate ? { allowDuplicate: true } : {}) };
+      const customPayload = customFieldLabels.length > 0 ? { customFields: Object.fromEntries(customFieldLabels.map((label) => [label, customState[label] || ""])) } : {};
+      const payload = { ...toPayload(config.fields, state), ...customPayload, ...(allowDuplicate ? { allowDuplicate: true } : {}) };
       if (record) await api.patch(`/crm/${collection}/${record.id}`, payload);
       else await api.post(`/crm/${collection}`, payload);
       toast(`${config.singular} ${record ? "updated" : "created"}.`, "success");
@@ -310,6 +422,13 @@ export function EntityFormModal({
               </Field>
             </div>
           ))}
+          {customFieldLabels.map((label) => (
+            <div key={`custom-${label}`}>
+              <Field label={label}>
+                <Input value={customState[label] || ""} onChange={(e) => setCustomState((s) => ({ ...s, [label]: e.target.value }))} />
+              </Field>
+            </div>
+          ))}
         </div>
       </form>
     </Modal>
@@ -319,12 +438,19 @@ export function EntityFormModal({
 export function CrmListPage({ collection }: { collection: CrmCollection }) {
   const { me } = useAuth();
   const config = CONFIG[collection];
+  const [params] = useSearchParams();
   const [items, setItems] = useState<CrmRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("");
+  const [q, setQ] = useState(() => params.get("q") || "");
+  const [filter, setFilter] = useState(() => params.get("filter") || "");
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setQ(params.get("q") || "");
+    setFilter(params.get("filter") || "");
+    setPage(1);
+  }, [params]);
   const [error, setError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CrmRecord | null>(null);
@@ -383,6 +509,7 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
         }
       />
       {error && <Alert tone="error" className="mb-4">{error}</Alert>}
+      {config.notice && <Alert tone="warning" className="mb-4">{config.notice}</Alert>}
       <Card className="mb-4 p-3">
         <div className="flex flex-wrap gap-2">
           <div className="relative min-w-[220px] flex-1">

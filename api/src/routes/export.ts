@@ -9,7 +9,7 @@ import { contactFromPrivate } from "../lib/prospects";
 
 const app = new Hono<AppEnv>();
 
-const CRM_TYPES = ["contacts", "companies", "leads", "opportunities", "tasks", "activities"] as const;
+const CRM_TYPES = ["contacts", "companies", "leads", "opportunities", "tasks", "activities", "products", "quotes", "campaigns", "sequences"] as const;
 type CrmType = (typeof CRM_TYPES)[number];
 type ExportType = CrmType | "unlocked" | "credit_ledger" | "all";
 

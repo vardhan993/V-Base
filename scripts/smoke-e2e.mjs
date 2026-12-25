@@ -123,6 +123,8 @@ const created = {
   users: [],
   orgs: [],
   prospects: [],
+  partners: [],
+  extraDocs: [],
   adminUid: null,
 };
 
@@ -902,6 +904,642 @@ async function runApiFlow() {
     assert(detailA.grants?.some((g) => g.uid === adminUser.uid && g.revokedAt), "revoked support grant is not recorded");
     expectStatus(await api("GET", "/admin/analytics", { token: adminUser.idToken }), 200, "GET /admin/analytics");
   });
+  group("CRM tools parity (products, quotes, campaigns, sequences, search, merge, tags, views, scoring, automation)");
+  let productId = "";
+  let quoteId = "";
+  await pass("Products, quotes, campaigns and sequences can be created and listed", async () => {
+    const product = expectStatus(await api("POST", "/crm/products", { token: ownerA.idToken, body: { name: `Smoke Product ${RUN_TAG}`, price: 1499, currency: "INR", taxPercent: 18, sku: `SKU-${RUN_TAG}` } }), 201, "create product");
+    productId = product.id;
+    assert(productId && product.tokens === undefined, "product missing id or leaked internal tokens");
+    const quote = expectStatus(await api("POST", "/crm/quotes", { token: ownerA.idToken, body: { title: `Smoke Quote ${RUN_TAG}`, quoteNumber: `Q-${RUN_TAG}`, company: "Alpha", status: "Draft", subtotal: 1500, taxPercent: 18, total: 1770 } }), 201, "create quote");
+    quoteId = quote.id;
+    assert(quoteId, "quote missing id");
+    expectStatus(await api("POST", "/crm/campaigns", { token: ownerA.idToken, body: { name: `Smoke Campaign ${RUN_TAG}`, channel: "Email", status: "Draft", audienceTag: "smoke" } }), 201, "create campaign");
+    expectStatus(await api("POST", "/crm/sequences", { token: ownerA.idToken, body: { name: `Smoke Sequence ${RUN_TAG}`, status: "Draft", stepsCount: 2, stepsText: "Day 1 intro; Day 3 follow-up" } }), 201, "create sequence");
+    const products = expectStatus(await api("GET", `/crm/products?pageSize=50&q=${encodeURIComponent(RUN_TAG)}`, { token: ownerA.idToken }), 200, "list products");
+    assert(products.items?.some((p) => p.id === productId), "created product not listed");
+    const quotes = expectStatus(await api("GET", `/crm/quotes?pageSize=50&q=${encodeURIComponent(RUN_TAG)}`, { token: ownerA.idToken }), 200, "list quotes");
+    assert(quotes.items?.some((q) => q.id === quoteId), "created quote not listed");
+    const campaigns = expectStatus(await api("GET", "/crm/campaigns?pageSize=50", { token: ownerA.idToken }), 200, "list campaigns");
+    assert(campaigns.total >= 1, "created campaign not listed");
+    const sequences = expectStatus(await api("GET", "/crm/sequences?pageSize=50", { token: ownerA.idToken }), 200, "list sequences");
+    assert(sequences.total >= 1, "created sequence not listed");
+  });
+  await pass("Duplicate contacts are detected, merged into the primary, and the duplicate is removed", async () => {
+    const dup = expectStatus(await api("POST", "/crm/contacts", { token: ownerA.idToken, body: { fullName: "Duplicate Alpha", email: ALPHA.email, allowDuplicate: true, tags: [`smoke-${RUN_TAG}`] } }), 201, "create duplicate contact");
+    const groups = expectStatus(await api("GET", "/crm/duplicates", { token: ownerA.idToken }), 200, "GET duplicates");
+    const group = (groups.groups || []).find((g) => g.entity === "contacts" && g.records?.some((r) => r.id === dup.id) && g.records?.some((r) => r.id === crmContactId));
+    assert(group, "duplicate contact pair was not detected");
+    assert(group.records.every((r) => r.tokens === undefined), "duplicates leaked internal tokens");
+    expectStatus(await api("POST", "/crm/merge", { token: ownerA.idToken, body: { collection: "contacts", primaryId: crmContactId, duplicateId: dup.id } }), 200, "merge duplicate contact");
+    expectError(await api("GET", `/crm/contacts/${dup.id}`, { token: ownerA.idToken }), 404, "NOT_FOUND", "merged duplicate still exists");
+    const primary = expectStatus(await api("GET", `/crm/contacts/${crmContactId}`, { token: ownerA.idToken }), 200, "merged primary contact");
+    assert(primary.item?.email === ALPHA.email && (primary.item?.tags || []).includes(`smoke-${RUN_TAG}`), "merged primary lost email or tags");
+  });
+  await pass("Cross-record search returns matches without internal fields", async () => {
+    const res = expectStatus(await api("GET", `/crm/search?q=${encodeURIComponent(RUN_TAG)}`, { token: ownerA.idToken }), 200, "GET /crm/search");
+    assert(res.total >= 2, `expected search matches, got ${res.total}`);
+    assert((res.results.products || []).some((p) => p.id === productId), "search did not return the created product");
+    assert(JSON.stringify(res).includes("Smoke Product") && !JSON.stringify(res.results).includes("\"tokens\""), "search response missing product or leaked tokens");
+  });
+  await pass("Reports, quality, scoring, tags, automation and saved views endpoints work", async () => {
+    const reports = expectStatus(await api("GET", "/crm/reports", { token: ownerA.idToken }), 200, "GET reports");
+    assert(reports.counts?.contacts >= 1 && Array.isArray(reports.insights) && reports.insights.length > 0, "reports payload incomplete");
+    const quality = expectStatus(await api("GET", "/crm/quality", { token: ownerA.idToken }), 200, "GET quality");
+    assert(quality.summary?.total >= 1 && Array.isArray(quality.items), "quality payload incomplete");
+    const scoring = expectStatus(await api("GET", "/crm/scoring", { token: ownerA.idToken }), 200, "GET scoring");
+    assert(scoring.method === "rule-based" && scoring.items?.length >= 1, "scoring payload incomplete");
+    const tags = expectStatus(await api("GET", "/crm/tags", { token: ownerA.idToken }), 200, "GET tags");
+    assert(tags.tags.some((t) => t.tag === `smoke-${RUN_TAG}`), "tag not listed");
+    const rename = expectStatus(await api("POST", "/crm/tags/rename", { token: ownerA.idToken, body: { from: `smoke-${RUN_TAG}`, to: `smoke-renamed-${RUN_TAG}` } }), 200, "rename tag");
+    assert(rename.updated >= 1, "tag rename updated no records");
+    const del = expectStatus(await api("POST", "/crm/tags/delete", { token: ownerA.idToken, body: { tag: `smoke-renamed-${RUN_TAG}` } }), 200, "delete tag");
+    assert(del.updated >= 1, "tag delete updated no records");
+    const createdView = expectStatus(await api("POST", "/crm/saved-views", { token: ownerA.idToken, body: { name: `Smoke view ${RUN_TAG}`, entity: "leads", query: "alpha", filterKey: "status", filterValue: "New" } }), 201, "create saved view");
+    const views = expectStatus(await api("GET", "/crm/saved-views", { token: ownerA.idToken }), 200, "list saved views");
+    assert(views.views.some((v) => v.id === createdView.id), "saved view not listed");
+    expectStatus(await api("DELETE", `/crm/saved-views/${createdView.id}`, { token: ownerA.idToken }), 200, "delete saved view");
+    const auto = expectStatus(await api("GET", "/crm/automation", { token: ownerA.idToken }), 200, "GET automation");
+    assert(auto.rules?.length >= 4, "automation rules missing");
+    const off = expectStatus(await api("PUT", "/crm/automation", { token: ownerA.idToken, body: { automationEnabled: false, autoFollowUpDays: 2 } }), 200, "disable automation");
+    assert(off.settings.automationEnabled === false && off.settings.autoFollowUpDays === 2, "automation settings not saved");
+    expectStatus(await api("PUT", "/crm/automation", { token: ownerA.idToken, body: { automationEnabled: true, autoFollowUpDays: 3 } }), 200, "restore automation");
+  });
+  await pass("CRM tools are tenant isolated", async () => {
+    const bReports = expectStatus(await api("GET", "/crm/reports", { token: ownerB.idToken }), 200, "GET reports B");
+    assert(bReports.counts?.contacts === 1 && bReports.counts?.opportunities === 0, "workspace B reports include workspace A data");
+    const bSearch = expectStatus(await api("GET", `/crm/search?q=${encodeURIComponent(RUN_TAG)}`, { token: ownerB.idToken }), 200, "GET search B");
+    assert((bSearch.results.products || []).length === 0 && (bSearch.results.accounts || []).length === 0, "workspace B search returned workspace A products");
+    const bDuplicates = expectStatus(await api("GET", "/crm/duplicates", { token: ownerB.idToken }), 200, "GET duplicates B");
+    assert((bDuplicates.groups || []).length === 0, "workspace B sees workspace A duplicate groups");
+  });
+  await runReferralFlow({ adminUser, ownerA, ownerB, orgA, orgB });
+}
+
+// ---------------------------------------------------------------------------
+// Referral partner, commission, wallet and withdrawal flow
+// ---------------------------------------------------------------------------
+
+function decodeFsValue(v) {
+  if (!v) return null;
+  if ("stringValue" in v) return v.stringValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  return null;
+}
+
+function decodeFsFields(fields) {
+  return Object.fromEntries(Object.entries(fields || {}).map(([k, v]) => [k, decodeFsValue(v)]));
+}
+
+async function saQueryDocs(collectionId, field, value, allDescendants = false) {
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:runQuery`;
+  const res = await saRequest(
+    "POST",
+    url,
+    {
+      structuredQuery: {
+        from: [{ collectionId, ...(allDescendants ? { allDescendants: true } : {}) }],
+        where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { stringValue: value } } },
+      },
+    },
+    `query ${collectionId} by ${field}`
+  );
+  return (res.data || [])
+    .filter((row) => row.document)
+    .map((row) => ({ name: row.document.name, fields: decodeFsFields(row.document.fields) }));
+}
+
+async function saDeleteDocs(rows, label) {
+  for (const row of rows) {
+    await saRequest("DELETE", `https://firestore.googleapis.com/v1/${row.name}`, undefined, `delete ${label}`);
+  }
+}
+
+function referralPhone(suffix) {
+  const n = (parseInt(hashKey(`${RUN_TAG}:${suffix}`).slice(0, 8), 16) % 900000000) + 100000000;
+  return `+91 9${n}`;
+}
+
+function referralLead(suffix, overrides = {}) {
+  return {
+    companyName: `ReferralCo ${RUN_TAG} ${suffix}`,
+    website: `https://ref-${RUN_TAG}-${suffix}.example.com`,
+    industry: "Software",
+    companySize: "11-50",
+    country: "India",
+    state: "Maharashtra",
+    city: "Pune",
+    contactName: `Ref ${suffix} ${RUN_TAG}`,
+    jobTitle: "VP Sales",
+    email: `lead.${RUN_TAG}.${suffix}@${EMAIL_DOMAIN}`,
+    phone: referralPhone(suffix),
+    linkedinUrl: `https://www.linkedin.com/in/ref-${RUN_TAG}-${suffix}`,
+    source: "Public company website and consented business contact (smoke test)",
+    description: "Smoke-test referral lead",
+    category: "Software",
+    dataSourceDeclaration: true,
+    privacyNoticeAcknowledged: true,
+    prohibitedDataConfirmed: true,
+    ...overrides,
+  };
+}
+
+function expectedCommissionUnits(ref, tierId, category, credits) {
+  const tier = (ref.tiers || []).find((t) => t.id === tierId) || (ref.tiers || [])[0];
+  let rateBps = typeof (ref.categoryRates || {})[category] === "number" ? ref.categoryRates[category] : tier ? tier.commissionBps : ref.defaultCommissionBps;
+  rateBps = Math.min(10000, Math.max(0, Math.round(Number.isFinite(rateBps) ? rateBps : 0)));
+  const totalUnits = Math.max(0, Math.round(credits)) * 100;
+  let units = Math.floor((totalUnits * rateBps) / 10000);
+  if (!ref.allowFractionalCredits) units = Math.floor(units / 100) * 100;
+  if (typeof ref.minCommissionUnits === "number" && ref.minCommissionUnits > 0) units = Math.max(units, Math.round(ref.minCommissionUnits));
+  if (typeof ref.maxCommissionUnits === "number" && ref.maxCommissionUnits >= 0) units = Math.min(units, Math.round(ref.maxCommissionUnits));
+  units = Math.min(Math.max(0, units), totalUnits);
+  return { units, totalUnits, retainedUnits: totalUnits - units, rateBps };
+}
+
+async function runReferralFlow({ adminUser, ownerA, ownerB, orgA, orgB }) {
+  group("Referral partner onboarding and approval");
+  const p1Email = `smoke.${RUN_TAG}.partner1@${EMAIL_DOMAIN}`;
+  const p2Email = `smoke.${RUN_TAG}.partner2@${EMAIL_DOMAIN}`;
+  const cEmail = `smoke.${RUN_TAG}.owner-c@${EMAIL_DOMAIN}`;
+  let p1User, p2User, cUser;
+  await pass("Create and verify two partner users and a third workspace user", async () => {
+    p1User = await signUp(p1Email);
+    p2User = await signUp(p2Email);
+    cUser = await signUp(cEmail);
+    await verifyEmail(p1User);
+    await verifyEmail(p2User);
+    await verifyEmail(cUser);
+    created.extraDocs.push(`partner_uids/${p1User.uid}`, `partner_uids/${p2User.uid}`, `users/${p1User.uid}`, `users/${p2User.uid}`);
+  });
+
+  const registerBody = (name) => ({
+    name,
+    phone: "+91 9000000000",
+    companyName: `Partner Co ${RUN_TAG}`,
+    country: "India",
+    city: "Pune",
+    acceptPartnerTerms: true,
+    dataSourceDeclaration: true,
+    privacyNoticeAcknowledged: true,
+  });
+  let p1, p2;
+  await pass("Partner registration requires declarations and creates a pending profile with a unique ID", async () => {
+    const missing = registerBody("Partner One");
+    delete missing.acceptPartnerTerms;
+    expectStatus(await api("POST", "/partner/register", { token: p1User.idToken, body: missing }), 400, "register without declaration");
+    const res = await api("POST", "/partner/register", { token: p1User.idToken, body: registerBody("Partner One") });
+    const data = expectStatus(res, 201, "register partner 1");
+    p1 = data.partner;
+    assert(p1?.id && data.partnerCode, "partner ID or code missing");
+    assert(/^VP-[A-Z0-9]{6}$/.test(data.partnerCode), `unexpected partner code ${data.partnerCode}`);
+    assert(data.status === "pending", `new partner status is ${data.status}`);
+    created.partners.push({ id: p1.id, uid: p1User.uid });
+    const me = expectStatus(await api("GET", "/me", { token: p1User.idToken }), 200, "GET /me partner 1");
+    assert(me.partner?.id === p1.id && me.partner?.status === "pending", "/me does not expose the pending partner profile");
+    expectError(await api("POST", "/partner/leads", { token: p1User.idToken, body: referralLead("one") }), 403, "PARTNER_NOT_ACTIVE", "pending partner submits lead");
+  });
+  await pass("Admin approves partner 1 and partner 2; pending partner cannot submit leads", async () => {
+    expectStatus(await api("PATCH", `/admin/partners/${p1.id}/status`, { token: adminUser.idToken, body: { status: "active", reason: "Smoke approval" } }), 200, "approve partner 1");
+    const reg = expectStatus(await api("POST", "/partner/register", { token: p2User.idToken, body: registerBody("Partner Two") }), 201, "register partner 2");
+    p2 = reg.partner;
+    assert(p2?.id && p2.id !== p1.id, "partner 2 ID is missing or duplicates partner 1");
+    created.partners.push({ id: p2.id, uid: p2User.uid });
+    expectStatus(await api("PATCH", `/admin/partners/${p2.id}/status`, { token: adminUser.idToken, body: { status: "active", reason: "Smoke approval" } }), 200, "approve partner 2");
+    const me1 = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "GET /partner/me after approval");
+    assert(me1.partner.status === "active", `partner 1 status is ${me1.partner.status}`);
+  });
+
+  group("Lead submission, duplicate detection, attribution and CSV import");
+  const lead1Data = referralLead("one");
+  const lead2Data = referralLead("two");
+  const lead3Data = referralLead("three");
+  let lead1, lead2, lead3, lead4;
+  await pass("Partner 1 submits a lead, admin reviews attribution, and admin approval publishes a masked prospect", async () => {
+    const res = await api("POST", "/partner/leads", { token: p1User.idToken, body: { ...lead1Data, contributorId: p1.id } });
+    const data = expectStatus(res, 201, "submit lead 1");
+    assert(data.lead?.status === "submitted" && data.duplicate === false, `lead 1 status ${data.lead?.status} duplicate ${data.duplicate}`);
+    assert(data.lead.contributorId === p1.id && data.lead.email === lead1Data.email.toLowerCase(), "lead 1 contributor or email mismatch");
+    lead1 = data.lead;
+    created.extraDocs.push(`partner_leads/${lead1.id}`);
+    const detail = expectStatus(await api("GET", `/admin/partner-leads/${lead1.id}`, { token: adminUser.idToken }), 200, "admin lead detail");
+    assert(detail.lead.contributorId === p1.id && detail.partner?.id === p1.id, "original contributor attribution is missing");
+    const approved = expectStatus(
+      await api("PATCH", `/admin/partner-leads/${lead1.id}`, { token: adminUser.idToken, body: { status: "approved", reason: "Smoke approval" } }),
+      200,
+      "approve lead 1"
+    );
+    assert(approved.prospectId, "approved lead has no prospectId");
+    lead1.prospectId = approved.prospectId;
+    created.prospects.push(lead1.prospectId);
+    const after = expectStatus(await api("GET", `/admin/partner-leads/${lead1.id}`, { token: adminUser.idToken }), 200, "admin lead detail after approval");
+    assert(after.attribution?.locked === true && after.attribution?.partnerId === p1.id && after.attribution?.status === "active", "immutable attribution record is wrong");
+    assert(after.lead.status === "approved" && after.lead.prospectId === lead1.prospectId, "lead is not linked to its prospect");
+  });
+  await pass("Approval alone creates no partner earnings", async () => {
+    const me = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "GET /partner/me after approval");
+    assert(me.wallet.lifetimeUnits === 0 && me.wallet.pendingUnits === 0 && me.wallet.approvedUnits === 0, "approval generated earnings");
+    assert(me.ledger.filter((e) => e.type === "contributor_commission").length === 0, "commission ledger has an entry before any unlock");
+  });
+  await pass("Partner 2 submitting the same contact or domain is marked Duplicate and cannot see partner 1's lead", async () => {
+    const dup = expectStatus(await api("POST", "/partner/leads", { token: p2User.idToken, body: lead1Data }), 201, "duplicate lead submission");
+    assert(dup.duplicate === true && dup.lead?.status === "duplicate", `duplicate lead status is ${dup.lead?.status}`);
+    assert(dup.lead.duplicateOf === lead1.id, "duplicateOf does not point at the original lead");
+    created.extraDocs.push(`partner_leads/${dup.lead.id}`);
+    expectError(await api("GET", `/partner/leads/${lead1.id}`, { token: p2User.idToken }), 404, "NOT_FOUND", "partner 2 reads partner 1 lead");
+    const p2Leads = expectStatus(await api("GET", "/partner/leads", { token: p2User.idToken }), 200, "partner 2 leads");
+    assert(!p2Leads.leads.some((l) => l.id === lead1.id), "partner 2 sees partner 1's lead");
+    const p2Export = await api("GET", "/partner/export?type=leads", { token: p2User.idToken });
+    expectStatus(p2Export, 200, "partner 2 export");
+    assert(!p2Export.text.includes(lead1.id), "partner 2 export leaked partner 1's original lead record");
+    const p2Me = expectStatus(await api("GET", "/partner/me", { token: p2User.idToken }), 200, "partner 2 wallet");
+    assert(p2Me.wallet.lifetimeUnits === 0 && p2Me.wallet.pendingUnits === 0, "partner 2 wallet received another partner's earnings");
+  });
+  await pass("CSV bulk import accepts a unique lead and marks a duplicate; rejection releases the claim", async () => {
+    const bulk = expectStatus(
+      await api("POST", "/partner/leads/bulk", {
+        token: p1User.idToken,
+        body: { records: [lead3Data, lead1Data], dataSourceDeclaration: true, privacyNoticeAcknowledged: true, prohibitedDataConfirmed: true },
+      }),
+      201,
+      "bulk lead import"
+    );
+    assert(bulk.total === 2 && bulk.failed === 0 && bulk.duplicates === 1, `bulk result total=${bulk.total} duplicates=${bulk.duplicates} failed=${bulk.failed}`);
+    const createdRow = bulk.results.find((r) => r.ok && r.status === "submitted");
+    const dupRow = bulk.results.find((r) => r.ok && r.duplicate === true);
+    assert(createdRow && dupRow, "bulk import results are missing submitted or duplicate rows");
+    lead3 = { id: createdRow.id, prospectId: "" };
+    created.extraDocs.push(`partner_leads/${createdRow.id}`, `partner_leads/${dupRow.id}`);
+    expectStatus(await api("PATCH", `/admin/partner-leads/${lead3.id}`, { token: adminUser.idToken, body: { status: "rejected", reason: "Smoke reject" } }), 200, "reject lead 3");
+    const rejected = expectStatus(await api("GET", `/partner/leads/${lead3.id}`, { token: p1User.idToken }), 200, "partner reads rejected lead");
+    assert(rejected.lead.status === "rejected", `lead 3 status is ${rejected.lead.status}`);
+    const resubmit = expectStatus(await api("POST", "/partner/leads", { token: p1User.idToken, body: lead3Data }), 201, "resubmit rejected lead");
+    assert(resubmit.duplicate === false && resubmit.lead.status === "submitted", "rejected lead registry claim was not released");
+    lead4 = resubmit.lead;
+    created.extraDocs.push(`partner_leads/${lead4.id}`);
+  });
+
+  group("Contact masking, unlock settlement and commission");
+  let refConfig;
+  let unlockCost;
+  await pass("Approved partner lead is searchable but masked, with no protected contact data and locked detail", async () => {
+    const cfg = expectStatus(await api("GET", "/admin/config", { token: adminUser.idToken }), 200, "GET /admin/config");
+    refConfig = cfg.config.referral;
+    assert(refConfig && typeof refConfig.defaultCommissionBps === "number", "referral configuration is missing");
+    const credits = expectStatus(await api("GET", "/credits", { token: ownerA.idToken }), 200, "GET /credits A");
+    unlockCost = credits.unlockCost;
+    assert(unlockCost > 0, `unlock cost is ${unlockCost}`);
+    const search = await api("GET", `/prospects?q=${encodeURIComponent(RUN_TAG)}&pageSize=50`, { token: ownerB.idToken });
+    const data = expectStatus(search, 200, "masked search for partner lead");
+    const item = (data.prospects || []).find((p) => p.id === lead1.prospectId);
+    assert(item, "approved partner lead not found in prospect search");
+    for (const leaked of [lead1Data.email, lead1Data.phone, lead1Data.contactName]) {
+      assert(!search.text.includes(leaked), `masked search leaked protected value: ${leaked}`);
+    }
+    assert(!("email" in item) && !("phone" in item) && !("fullName" in item), "masked prospect has a protected field");
+    assert(String(item.emailMasked).includes("*") && String(item.phoneMasked).includes("X"), "masked fields are not masked");
+    const detailRes = await api("GET", `/prospects/${lead1.prospectId}`, { token: ownerB.idToken });
+    const detail = expectStatus(detailRes, 200, "locked prospect detail");
+    assert(detail.unlocked === false && detail.contact === null, "prospect detail exposed contact before unlock");
+    assert(!detailRes.text.includes(lead1Data.email) && !detailRes.text.includes(lead1Data.contactName), "locked detail leaked protected contact data");
+  });
+  await pass("Direct client Firestore reads of wallets and partner data are denied by rules", async () => {
+    const walletRes = await fetch(`${FIRESTORE}/orgs/${orgA}/wallet/current?key=${encodeURIComponent(API_KEY)}`, {
+      headers: { Authorization: `Bearer ${ownerA.idToken}` },
+      signal: AbortSignal.timeout(30000),
+    });
+    assert([401, 403].includes(walletRes.status), `client wallet read returned HTTP ${walletRes.status}`);
+    const partnerRes = await fetch(`${FIRESTORE}/partners/${p1.id}/wallet/current?key=${encodeURIComponent(API_KEY)}`, {
+      headers: { Authorization: `Bearer ${p1User.idToken}` },
+      signal: AbortSignal.timeout(30000),
+    });
+    assert([401, 403].includes(partnerRes.status), `client partner wallet read returned HTTP ${partnerRes.status}`);
+    const orgRes = await fetch(`${FIRESTORE}/partners/${p1.id}?key=${encodeURIComponent(API_KEY)}`, {
+      headers: { Authorization: `Bearer ${p1User.idToken}` },
+      signal: AbortSignal.timeout(30000),
+    });
+    assert([401, 403].includes(orgRes.status), `client partner profile read returned HTTP ${orgRes.status}`);
+  });
+  await pass("Unauthorized roles cannot call partner or admin referral endpoints", async () => {
+    expectError(await api("GET", "/partner/me", { token: "invalid-smoke-token" }), 401, "UNAUTHENTICATED", "invalid token partner me");
+    expectError(await api("GET", "/admin/referrals/overview"), 401, "UNAUTHENTICATED", "no token admin referral overview");
+    expectError(await api("GET", "/partner/leads", { token: ownerA.idToken }), 404, "PARTNER_NOT_FOUND", "customer calls partner leads");
+    expectError(await api("GET", "/admin/partners", { token: p1User.idToken }), 403, "FORBIDDEN", "partner calls admin partners");
+    expectError(await api("GET", "/admin/referrals/export?type=partners", { token: p1User.idToken }), 403, "FORBIDDEN", "partner calls admin export");
+  });
+  let beforeA1;
+  let expected1;
+  let firstUnlock;
+  await pass("A paid customer unlock deducts credits, reveals contact only after success, and credits the original contributor once", async () => {
+    const credits = expectStatus(await api("GET", "/credits", { token: ownerA.idToken }), 200, "GET /credits A");
+    if (credits.wallet.balance < unlockCost) {
+      expectStatus(
+        await api("POST", "/admin/credits/adjust", {
+          token: adminUser.idToken,
+          body: { orgId: orgA, action: "grant", credits: unlockCost - credits.wallet.balance, reason: `Referral smoke top-up (${RUN_TAG})` },
+        }),
+        200,
+        "top-up A for referral unlock"
+      );
+    }
+    const balBefore = expectStatus(await api("GET", "/credits", { token: ownerA.idToken }), 200, "GET /credits A before unlock");
+    beforeA1 = balBefore.wallet.balance;
+    const meBefore = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me before unlock");
+    const key = `referral-${RUN_TAG}-unlock-1`;
+    const res = await api("POST", `/prospects/${lead1.prospectId}/unlock`, { token: ownerA.idToken, key, body: { idempotencyKey: key } });
+    firstUnlock = expectStatus(res, 200, "unlock partner lead 1");
+    assert(firstUnlock.alreadyUnlocked === false && firstUnlock.charged === unlockCost, "unlock charge is wrong");
+    assert(firstUnlock.balance === beforeA1 - unlockCost, "customer balance did not decrease by unlock cost");
+    assert(firstUnlock.contact?.email === lead1Data.email && firstUnlock.contact?.phone === lead1Data.phone, "unlocked contact details are wrong");
+    const meAfter = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me after unlock");
+    expected1 = expectedCommissionUnits(refConfig, meAfter.partner.tier, lead1Data.category, unlockCost);
+    assert(expected1.units > 0, `expected commission is zero (rate ${expected1.rateBps})`);
+    assert(meAfter.wallet.lifetimeUnits === meBefore.wallet.lifetimeUnits + expected1.units, `lifetime earnings ${meAfter.wallet.lifetimeUnits} != expected ${meBefore.wallet.lifetimeUnits + expected1.units}`);
+    if (refConfig.commissionApprovalRequired) {
+      assert(meAfter.wallet.pendingUnits === meBefore.wallet.pendingUnits + expected1.units, `pending earnings ${meAfter.wallet.pendingUnits} != expected ${meBefore.wallet.pendingUnits + expected1.units}`);
+      assert(meAfter.wallet.approvedUnits === meBefore.wallet.approvedUnits, "pending commission was immediately approved");
+    } else {
+      assert(meAfter.wallet.approvedUnits === meBefore.wallet.approvedUnits + expected1.units, `approved earnings ${meAfter.wallet.approvedUnits} != expected ${meBefore.wallet.approvedUnits + expected1.units}`);
+    }
+    const earnings = expectStatus(await api("GET", "/partner/earnings", { token: p1User.idToken }), 200, "partner earnings");
+    const commissions = earnings.ledger.filter((e) => e.type === "contributor_commission" && e.leadId === lead1.prospectId);
+    assert(commissions.length === 1, `expected 1 commission entry for lead 1, got ${commissions.length}`);
+    const c = commissions[0];
+    assert(c.commissionUnits === expected1.units && c.partnerEarningsUnits === expected1.units, "commission units are wrong");
+    assert(c.commissionRateBps === expected1.rateBps, "commission rate snapshot is wrong");
+    assert(c.creditsDeducted === unlockCost && c.unlockId, "commission is missing unlock reference");
+    assert(!("platformRetainedUnits" in c), "partner ledger exposed platform retained share");
+    assert(!("orgId" in c) && !("customerUserId" in c), "partner ledger leaked org or customer IDs");
+    const ledger = expectStatus(await api("GET", "/credits/ledger", { token: ownerA.idToken }), 200, "customer credit ledger");
+    const unlockEntry = ledger.entries.find((e) => e.type === "unlock" && e.prospectId === lead1.prospectId);
+    assert(unlockEntry && unlockEntry.partnerId === p1.id && unlockEntry.commissionUnits === expected1.units && unlockEntry.platformRetainedUnits === expected1.retainedUnits && unlockEntry.commissionRateBps === expected1.rateBps, "customer unlock ledger settlement is wrong");
+    const me2 = expectStatus(await api("GET", "/partner/me", { token: p2User.idToken }), 200, "partner 2 wallet after unlock");
+    assert(me2.wallet.lifetimeUnits === 0 && me2.wallet.pendingUnits === 0 && me2.wallet.approvedUnits === 0, "partner 2 wallet was credited for partner 1's lead");
+    const locked = expectStatus(await api("GET", `/prospects/${lead1.prospectId}`, { token: ownerB.idToken }), 200, "workspace B lead detail");
+    assert(locked.unlocked === false && locked.contact === null, "workspace B saw workspace A's unlock");
+  });
+  await pass("Commission approval moves pending earnings to approved without rewriting the commission", async () => {
+    const before = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me before approve");
+    if (refConfig.commissionApprovalRequired) {
+      const queue = expectStatus(await api("GET", "/admin/commissions?status=pending", { token: adminUser.idToken }), 200, "pending commissions");
+      const entry = queue.commissions.find((e) => e.partnerId === p1.id && e.leadId === lead1.prospectId);
+      assert(entry, "pending commission not found in admin queue");
+      created.extraDocs.push(`partners/${p1.id}/ledger/${entry.id}`, `partners/${p1.id}/ledger/apr_${entry.id}`);
+      expectStatus(await api("POST", `/admin/partners/${p1.id}/commissions/${entry.id}/approve`, { token: adminUser.idToken, body: { reason: "Smoke approve commission" } }), 200, "approve commission");
+      const after = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me after approve");
+      assert(after.wallet.pendingUnits === before.wallet.pendingUnits - expected1.units, "pending units did not decrease on approval");
+      assert(after.wallet.approvedUnits === before.wallet.approvedUnits + expected1.units, "approved units did not increase on approval");
+      assert(after.wallet.lifetimeUnits === before.wallet.lifetimeUnits, "approval changed lifetime earnings");
+    } else {
+      const queue = expectStatus(await api("GET", "/admin/commissions?status=approved", { token: adminUser.idToken }), 200, "approved commissions");
+      const entry = queue.commissions.find((e) => e.partnerId === p1.id && e.leadId === lead1.prospectId);
+      assert(entry, "auto-approved commission not found");
+      created.extraDocs.push(`partners/${p1.id}/ledger/${entry.id}`, `partners/${p1.id}/ledger/apr_${entry.id}`);
+      const again = expectStatus(await api("POST", `/admin/partners/${p1.id}/commissions/${entry.id}/approve`, { token: adminUser.idToken, body: { reason: "Smoke duplicate approval" } }), 200, "approve already approved commission");
+      assert(again.alreadyApproved === true, "duplicate commission approval was not idempotent");
+    }
+  });
+
+  group("Concurrent unlocks, duplicate commission prevention and refund reversal");
+  await pass("Partner 1 submits and admin approves lead 2", async () => {
+    const sub = expectStatus(await api("POST", "/partner/leads", { token: p1User.idToken, body: lead2Data }), 201, "submit lead 2");
+    lead2 = sub.lead;
+    created.extraDocs.push(`partner_leads/${lead2.id}`);
+    const appr = expectStatus(await api("PATCH", `/admin/partner-leads/${lead2.id}`, { token: adminUser.idToken, body: { status: "approved", reason: "Smoke approve lead 2" } }), 200, "approve lead 2");
+    lead2.prospectId = appr.prospectId;
+    created.prospects.push(lead2.prospectId);
+  });
+  await pass("Concurrent unlock attempts on a partner lead charge once and create exactly one commission", async () => {
+    const credits = expectStatus(await api("GET", "/credits", { token: ownerB.idToken }), 200, "GET /credits B");
+    if (credits.wallet.balance < unlockCost) {
+      expectStatus(
+        await api("POST", "/admin/credits/adjust", {
+          token: adminUser.idToken,
+          body: { orgId: orgB, action: "grant", credits: unlockCost - credits.wallet.balance, reason: `Referral smoke top-up B (${RUN_TAG})` },
+        }),
+        200,
+        "top-up B for concurrent referral unlock"
+      );
+    }
+    const before = expectStatus(await api("GET", "/credits", { token: ownerB.idToken }), 200, "GET /credits B before race");
+    const balanceBefore = before.wallet.balance;
+    const p1Before = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me before race");
+    const expected2 = expectedCommissionUnits(refConfig, p1Before.partner.tier, lead2Data.category, unlockCost);
+    const k1 = `referral-${RUN_TAG}-race-1`;
+    const k2 = `referral-${RUN_TAG}-race-2`;
+    const [r1, r2] = await Promise.all([
+      api("POST", `/prospects/${lead2.prospectId}/unlock`, { token: ownerB.idToken, key: k1, body: { idempotencyKey: k1 } }),
+      api("POST", `/prospects/${lead2.prospectId}/unlock`, { token: ownerB.idToken, key: k2, body: { idempotencyKey: k2 } }),
+    ]);
+    const d1 = expectStatus(r1, 200, "concurrent referral unlock 1");
+    const d2 = expectStatus(r2, 200, "concurrent referral unlock 2");
+    assert(d1.charged + d2.charged === unlockCost, `concurrent unlocks charged ${d1.charged + d2.charged}`);
+    assert([d1, d2].filter((d) => d.alreadyUnlocked === false).length === 1, "expected exactly one new unlock");
+    assert(d1.balance === balanceBefore - unlockCost && d2.balance === balanceBefore - unlockCost, "concurrent balances disagree");
+    const newUnlock = d1.alreadyUnlocked === false ? d1 : d2;
+    const p1After = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me after race");
+    assert(p1After.wallet.lifetimeUnits === p1Before.wallet.lifetimeUnits + expected2.units, "commission was not credited exactly once");
+    const ledgers = expectStatus(await api("GET", "/partner/earnings", { token: p1User.idToken }), 200, "partner earnings after race");
+    const forLead2 = ledgers.ledger.filter((e) => e.type === "contributor_commission" && e.leadId === lead2.prospectId);
+    assert(forLead2.length === 1, `expected 1 commission for lead 2, got ${forLead2.length}`);
+    const replay = expectStatus(await api("POST", `/prospects/${lead2.prospectId}/unlock`, { token: ownerB.idToken, key: newUnlock.ledgerId, body: { idempotencyKey: newUnlock.ledgerId } }), 200, "replay referral unlock");
+    assert(replay.alreadyUnlocked === true && replay.charged === 0, "replay charged or unlocked again");
+    const afterReplay = expectStatus(await api("GET", "/partner/earnings", { token: p1User.idToken }), 200, "partner earnings after replay");
+    assert(afterReplay.ledger.filter((e) => e.type === "contributor_commission" && e.leadId === lead2.prospectId).length === 1, "replay created a duplicate commission");
+    const lockedForA = expectStatus(await api("GET", `/prospects/${lead2.prospectId}`, { token: ownerA.idToken }), 200, "workspace A lead 2 detail");
+    assert(lockedForA.unlocked === false && lockedForA.contact === null, "workspace A saw workspace B's unlock");
+    lead2.newUnlock = newUnlock;
+    lead2.balanceBefore = balanceBefore;
+    lead2.expected = expected2.units;
+    lead2.afterReplayBalance = balanceBefore - unlockCost;
+  });
+  await pass("Refunding an unlock restores customer credits and reverses its commission once; reversed commission cannot be approved", async () => {
+    const meBefore = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me before reversal");
+    const rev = await api("POST", "/admin/credits/reverse", {
+      token: adminUser.idToken,
+      body: { orgId: orgB, ledgerId: lead2.newUnlock.ledgerId, reason: "Smoke refund and commission reversal" },
+    });
+    const reversed = expectStatus(rev, 200, "reverse unlock ledger entry");
+    assert(reversed.balance === lead2.balanceBefore, `reversal balance ${reversed.balance} != ${lead2.balanceBefore}`);
+    assert(reversed.commissionReversedUnits === lead2.expected, `reversed commission ${reversed.commissionReversedUnits} != ${lead2.expected}`);
+    const meAfter = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me after reversal");
+    assert(meAfter.wallet.reversedUnits === meBefore.wallet.reversedUnits + lead2.expected, "reversed units did not increase");
+    assert(meAfter.wallet.lifetimeUnits === meBefore.wallet.lifetimeUnits, "reversal changed lifetime earnings");
+    if (refConfig.commissionApprovalRequired) {
+      assert(meAfter.wallet.pendingUnits === meBefore.wallet.pendingUnits - lead2.expected, "pending units did not decrease on reversal");
+    } else {
+      assert(meAfter.wallet.approvedUnits === meBefore.wallet.approvedUnits - lead2.expected, "approved units did not decrease on reversal");
+    }
+    const earnings = expectStatus(await api("GET", "/partner/earnings", { token: p1User.idToken }), 200, "partner earnings after reversal");
+    const reversalEntry = earnings.ledger.find((e) => e.type === "reversal" && e.leadId === lead2.prospectId);
+    assert(reversalEntry && reversalEntry.partnerEarningsUnits === -lead2.expected && reversalEntry.relatedId, "partner reversal ledger entry is wrong or missing");
+    const queue = expectStatus(await api("GET", "/admin/commissions", { token: adminUser.idToken }), 200, "all commissions after reversal");
+    const comm = queue.commissions.find((c) => c.partnerId === p1.id && c.leadId === lead2.prospectId);
+    assert(comm && comm.commissionStatus === "reversed", `commission status is ${comm?.commissionStatus}`);
+    created.extraDocs.push(`partners/${p1.id}/ledger/${comm.id}`, `partners/${p1.id}/ledger/apr_${comm.id}`, `partners/${p1.id}/ledger/rev_${comm.id}`);
+    if (comm.approvalId) created.extraDocs.push(`partners/${p1.id}/ledger/${comm.approvalId}`);
+    if (comm.reversalId) created.extraDocs.push(`partners/${p1.id}/ledger/${comm.reversalId}`);
+    expectError(await api("POST", `/admin/partners/${p1.id}/commissions/${comm.id}/approve`, { token: adminUser.idToken, body: { reason: "Approve reversed commission" } }), 409, "ALREADY_REVERSED", "approve reversed commission");
+    const unlockedB = expectStatus(await api("GET", "/unlocked", { token: ownerB.idToken }), 200, "B unlocked after refund");
+    assert(!unlockedB.entries.some((e) => e.prospectId === lead2.prospectId), "refunded unlock is still listed as unlocked");
+  });
+
+  group("Withdrawals, payout privacy, support tickets and admin controls");
+  let payoutP1 = { method: "bank", accountHolderName: "Partner One", bankName: "HDFC Bank", accountNumber: "123456789012", ifsc: "HDFC0001234" };
+  let withdrawal1;
+  await pass("Payout details are stored securely and only masked summaries are returned to the partner", async () => {
+    const res = await api("PUT", "/partner/payout", { token: p1User.idToken, body: payoutP1 });
+    const data = expectStatus(res, 200, "save partner payout");
+    assert(data.payout?.method === "bank" && data.payout?.accountNumberMasked?.endsWith("9012"), "masked payout summary is wrong");
+    assert(!res.text.includes(payoutP1.accountNumber) && !res.text.includes(payoutP1.ifsc), "payout response leaked full bank details");
+    const getRes = await api("GET", "/partner/payout", { token: p1User.idToken });
+    const got = expectStatus(getRes, 200, "get partner payout");
+    assert(got.configured === true && !getRes.text.includes(payoutP1.accountNumber), "partner payout GET leaked full details");
+    expectStatus(await api("PUT", "/partner/payout", { token: p2User.idToken, body: { ...payoutP1, accountHolderName: "Partner Two" } }), 200, "save partner 2 payout");
+  });
+  await pass("Withdrawal validation enforces payout, minimum threshold, balance and wallet freeze", async () => {
+    const min = refConfig.minWithdrawalPaise;
+    const bad = await api("POST", "/partner/withdrawals", { token: p1User.idToken, body: { amountPaise: Math.max(1, min - 1) } });
+    expectError(bad, 400, "BELOW_MINIMUM_WITHDRAWAL", "below-minimum withdrawal");
+    const wd = expectStatus(await api("GET", "/partner/withdrawals", { token: p1User.idToken }), 200, "partner withdrawals before request");
+    const tooMuch = await api("POST", "/partner/withdrawals", { token: p1User.idToken, body: { amountPaise: Math.max(min, wd.wallet.availablePaise + 1) } });
+    expectError(tooMuch, 402, "INSUFFICIENT_WITHDRAWABLE_BALANCE", "over-balance withdrawal");
+    const noReason = await api("POST", `/admin/partners/${p1.id}/wallet/adjust`, { token: adminUser.idToken, body: { action: "grant", units: 100, reason: "" } });
+    expectStatus(noReason, 400, "admin adjustment without reason");
+    const rate = refConfig.creditToInrPaise;
+    const reserveNeeded = Math.ceil((min * 100) / rate);
+    const grant = Math.max(0, reserveNeeded - wd.wallet.availableUnits) + 1000;
+    const adj = expectStatus(await api("POST", `/admin/partners/${p1.id}/wallet/adjust`, { token: adminUser.idToken, body: { action: "grant", units: grant, reason: "Smoke withdrawal liquidity grant" } }), 200, "grant partner wallet units");
+    if (adj.ledgerId) created.extraDocs.push(`partners/${p1.id}/ledger/${adj.ledgerId}`);
+    assert(adj.wallet.availableUnits >= reserveNeeded, "grant did not provide enough withdrawable units");
+    expectStatus(await api("POST", `/admin/partners/${p2.id}/wallet/freeze`, { token: adminUser.idToken, body: { frozen: true, reason: "Smoke fraud review" } }), 200, "freeze partner 2 wallet");
+    expectError(await api("POST", "/partner/withdrawals", { token: p2User.idToken, body: { amountPaise: min } }), 403, "WALLET_FROZEN", "frozen partner withdrawal");
+    expectStatus(await api("POST", `/admin/partners/${p2.id}/wallet/freeze`, { token: adminUser.idToken, body: { frozen: false, reason: "Smoke review complete" } }), 200, "unfreeze partner 2 wallet");
+    const again = expectStatus(await api("GET", "/partner/withdrawals", { token: p1User.idToken }), 200, "partner withdrawals after grant");
+    const beforeReq = again.wallet;
+    const req = expectStatus(await api("POST", "/partner/withdrawals", { token: p1User.idToken, body: { amountPaise: min } }), 201, "request minimum withdrawal");
+    assert(req.status === "pending" && req.reservedUnits === reserveNeeded, "withdrawal request response is wrong");
+    withdrawal1 = { id: req.id, amountPaise: min, reservedUnits: reserveNeeded, availableBefore: beforeReq.availablePaise, unitsBefore: beforeReq.availableUnits, reservedBefore: beforeReq.reservedUnits, rate };
+    created.extraDocs.push(`partner_withdrawals/${req.id}`, `partner_withdrawals/${req.id}/private/payout`, `partners/${p1.id}/ledger/wdreq_${req.id}`);
+    const afterReq = expectStatus(await api("GET", "/partner/withdrawals", { token: p1User.idToken }), 200, "partner withdrawals after request");
+    assert(afterReq.wallet.reservedUnits === beforeReq.reservedUnits + reserveNeeded, "reserved units did not increase");
+    assert(afterReq.wallet.availableUnits === beforeReq.availableUnits - reserveNeeded, "available units did not decrease");
+    assert(afterReq.wallet.availablePaise < beforeReq.availablePaise, "available INR did not decrease");
+    const p2List = expectStatus(await api("GET", "/partner/withdrawals", { token: p2User.idToken }), 200, "partner 2 withdrawals");
+    assert(!p2List.withdrawals.some((w) => w.id === req.id), "partner 2 can see partner 1's withdrawal");
+  });
+  await pass("Admin reviews full payout privately, approves, requires a payment reference and marks the withdrawal paid", async () => {
+    const detailRes = await api("GET", `/admin/withdrawals/${withdrawal1.id}`, { token: adminUser.idToken });
+    const detail = expectStatus(detailRes, 200, "admin withdrawal detail");
+    assert(detail.payout?.accountNumber === payoutP1.accountNumber, "admin cannot view full payout details");
+    const approve = expectStatus(await api("PATCH", `/admin/withdrawals/${withdrawal1.id}`, { token: adminUser.idToken, body: { status: "approved", reason: "Smoke approve withdrawal" } }), 200, "approve withdrawal");
+    created.extraDocs.push(`partners/${p1.id}/ledger/wdapprove_${withdrawal1.id}`);
+    assert(approve.status === "approved", "withdrawal approval status is wrong");
+    expectError(await api("PATCH", `/admin/withdrawals/${withdrawal1.id}`, { token: adminUser.idToken, body: { status: "paid", reason: "Missing ref" } }), 400, "PAYMENT_REFERENCE_REQUIRED", "mark paid without reference");
+    const ref = `SMOKE-PAYOUT-${RUN_TAG}`;
+    expectStatus(await api("PATCH", `/admin/withdrawals/${withdrawal1.id}`, { token: adminUser.idToken, body: { status: "paid", reason: "Manual bank transfer", paymentReference: ref } }), 200, "mark withdrawal paid");
+    created.extraDocs.push(`partners/${p1.id}/ledger/wdpaid_${withdrawal1.id}`);
+    const list = await api("GET", "/partner/withdrawals", { token: p1User.idToken });
+    const data = expectStatus(list, 200, "partner withdrawals after paid");
+    const w = data.withdrawals.find((x) => x.id === withdrawal1.id);
+    assert(w?.status === "paid" && w?.paymentReference === ref && w?.paidAt, "partner does not see paid withdrawal or reference");
+    assert(!list.text.includes(payoutP1.accountNumber), "partner withdrawals list leaked full payout account number");
+    assert(data.wallet.reservedUnits === withdrawal1.reservedBefore, "reserved units were not released on payment");
+    assert(data.wallet.paidPaise >= withdrawal1.amountPaise, "paid total did not increase");
+    const exportRes = await api("GET", "/partner/export?type=withdrawals", { token: p1User.idToken });
+    expectStatus(exportRes, 200, "partner withdrawals CSV");
+    assert(!exportRes.text.includes(payoutP1.accountNumber), "partner withdrawals CSV leaked full payout details");
+    assert(exportRes.text.includes(withdrawal1.id) && exportRes.text.includes(ref), "partner withdrawals CSV is missing the paid withdrawal");
+  });
+  await pass("Partner support tickets are isolated and admin can reply", async () => {
+    const createdTicket = expectStatus(await api("POST", "/partner/tickets", { token: p1User.idToken, body: { subject: `Smoke ticket ${RUN_TAG}`, message: "Please review my payout details." } }), 201, "create partner ticket");
+    const id = createdTicket.id;
+    created.extraDocs.push(`partner_tickets/${id}`);
+    const ticket = expectStatus(await api("GET", `/partner/tickets/${id}`, { token: p1User.idToken }), 200, "partner ticket detail");
+    for (const m of ticket.messages || []) created.extraDocs.push(`partner_tickets/${id}/messages/${m.id}`);
+    expectError(await api("GET", `/partner/tickets/${id}`, { token: p2User.idToken }), 404, "NOT_FOUND", "partner 2 reads partner 1 ticket");
+    expectStatus(await api("POST", `/partner/tickets/${id}/messages`, { token: p1User.idToken, body: { body: "Adding more information." } }), 200, "partner ticket reply");
+    const list = expectStatus(await api("GET", `/admin/partner-tickets/${id}`, { token: adminUser.idToken }), 200, "admin ticket detail");
+    for (const m of list.messages || []) created.extraDocs.push(`partner_tickets/${id}/messages/${m.id}`);
+    expectStatus(await api("POST", `/admin/partner-tickets/${id}/reply`, { token: adminUser.idToken, body: { body: "We are reviewing this.", status: "in_progress" } }), 200, "admin ticket reply");
+  });
+  await pass("Admin can change partner tier and suspend/reactivate a partner", async () => {
+    expectStatus(await api("PATCH", `/admin/partners/${p2.id}/tier`, { token: adminUser.idToken, body: { tier: "silver", reason: "Smoke tier test" } }), 200, "set partner 2 tier silver");
+    const silver = expectStatus(await api("GET", "/partner/me", { token: p2User.idToken }), 200, "partner 2 me silver");
+    assert(silver.partner.tier === "silver" && silver.tier.current?.id === "silver", "partner tier change did not take effect");
+    expectStatus(await api("PATCH", `/admin/partners/${p2.id}/tier`, { token: adminUser.idToken, body: { tier: "starter", reason: "Smoke tier restore" } }), 200, "restore partner 2 tier");
+    expectStatus(await api("PATCH", `/admin/partners/${p2.id}/status`, { token: adminUser.idToken, body: { status: "suspended", reason: "Smoke suspend" } }), 200, "suspend partner 2");
+    expectError(await api("POST", "/partner/leads", { token: p2User.idToken, body: referralLead("four") }), 403, "PARTNER_NOT_ACTIVE", "suspended partner submits lead");
+    expectStatus(await api("PATCH", `/admin/partners/${p2.id}/status`, { token: adminUser.idToken, body: { status: "active", reason: "Smoke reactivate" } }), 200, "reactivate partner 2");
+    const me = expectStatus(await api("GET", "/partner/me", { token: p2User.idToken }), 200, "partner 2 me after reactivate");
+    assert(me.partner.status === "active", "partner 2 is not active after reactivation");
+  });
+
+  group("Insufficient credits, analytics, CSV exports and audit logs");
+  let p1LifetimeBeforeFailedUnlock = 0;
+  await pass("A workspace with insufficient credits gets 402 and no commission is created", async () => {
+    const onboard = expectStatus(await api("POST", "/onboarding", { token: cUser.idToken, body: onboardingPayload("C") }), 201, "onboard workspace C");
+    const orgC = onboard.orgId;
+    created.orgs.push({ id: orgC, name: onboardingPayload("C").companyName });
+    const wallet = expectStatus(await api("GET", "/credits", { token: cUser.idToken }), 200, "GET /credits C");
+    if (wallet.wallet.balance > 0) {
+      expectStatus(await api("POST", "/admin/credits/adjust", { token: adminUser.idToken, body: { orgId: orgC, action: "deduct", credits: wallet.wallet.balance, reason: "Smoke set zero balance" } }), 200, "deduct workspace C credits");
+    }
+    const p1Before = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me before failed unlock");
+    p1LifetimeBeforeFailedUnlock = p1Before.wallet.lifetimeUnits;
+    const key = `referral-${RUN_TAG}-no-credits`;
+    const res = await api("POST", `/prospects/${lead1.prospectId}/unlock`, { token: cUser.idToken, key, body: { idempotencyKey: key } });
+    expectError(res, 402, "INSUFFICIENT_CREDITS", "unlock with insufficient credits");
+    const p1After = expectStatus(await api("GET", "/partner/me", { token: p1User.idToken }), 200, "partner me after failed unlock");
+    assert(p1After.wallet.lifetimeUnits === p1LifetimeBeforeFailedUnlock, "failed unlock created a commission");
+    expectError(await api("GET", "/partner/me", { token: cUser.idToken }), 404, "PARTNER_NOT_FOUND", "customer reads partner profile");
+    expectError(await api("GET", "/admin/partners", { token: cUser.idToken }), 403, "FORBIDDEN", "customer reads admin partners");
+  });
+  await pass("Admin overview, analytics and CSV exports contain the real referral data", async () => {
+    const overview = expectStatus(await api("GET", "/admin/referrals/overview", { token: adminUser.idToken }), 200, "referral overview");
+    assert(overview.stats.partnersTotal >= 2 && overview.stats.partnersActive >= 2, "overview partner counts are wrong");
+    assert(overview.stats.totalSubmittedLeads >= 4 && overview.stats.approvedLeads >= 2, "overview lead counts are wrong");
+    assert(overview.stats.totalContactUnlocks >= 2, "overview unlock count is wrong");
+    assert(overview.stats.grossContributorCommissionsUnits >= expected1.units, "overview commission total is wrong");
+    assert(overview.stats.totalPaidWithdrawalsPaise >= withdrawal1.amountPaise, "overview paid withdrawals total is wrong");
+    const analytics = expectStatus(await api("GET", "/admin/referrals/analytics", { token: adminUser.idToken }), 200, "referral analytics");
+    for (const key of ["highestEarningPartners", "mostUnlockedLeads", "zeroUnlockLeads", "earningsByMonth", "earningsByIndustry", "earningsByCountry", "partnerLeadQuality"]) {
+      assert(Array.isArray(analytics[key]), `analytics.${key} is not an array`);
+    }
+    assert(analytics.highestEarningPartners.some((p) => p.partnerId === p1.id), "partner 1 is missing from highest earning partners");
+    assert(analytics.mostUnlockedLeads.some((l) => l.prospectId === lead1.prospectId), "lead 1 is missing from most unlocked leads");
+    for (const type of ["partners", "leads", "commissions", "withdrawals", "monthly"]) {
+      const res = await api("GET", `/admin/referrals/export?type=${type}`, { token: adminUser.idToken });
+      expectStatus(res, 200, `admin export ${type}`);
+      assert((res.headers.get("content-type") || "").includes("text/csv"), `admin export ${type} is not CSV`);
+      assert(res.text.trim().length > 0, `admin export ${type} is empty`);
+    }
+    const partnerCsv = await api("GET", "/admin/referrals/export?type=partners", { token: adminUser.idToken });
+    assert(partnerCsv.text.includes(p1.partnerCode), "admin partner export is missing partner 1");
+    const leadsCsv = await api("GET", "/admin/referrals/export?type=leads", { token: adminUser.idToken });
+    assert(leadsCsv.text.includes(lead1Data.email) && leadsCsv.text.includes(lead1.id), "admin lead export is missing lead 1");
+    const p1LeadsCsv = await api("GET", "/partner/export?type=leads", { token: p1User.idToken });
+    expectStatus(p1LeadsCsv, 200, "partner leads CSV");
+    assert(p1LeadsCsv.text.includes(lead1.id) && p1LeadsCsv.text.includes(lead1Data.email), "partner lead CSV is missing lead 1");
+    const p1EarningsCsv = await api("GET", "/partner/export?type=earnings", { token: p1User.idToken });
+    expectStatus(p1EarningsCsv, 200, "partner earnings CSV");
+    assert(p1EarningsCsv.text.includes("contributor_commission") && p1EarningsCsv.text.includes("reversal"), "partner earnings CSV is missing commissions or reversal");
+  });
+  await pass("Admin audit logs record partner, lead, wallet, commission and withdrawal actions", async () => {
+    const partnerAudit = await saQueryDocs("platform_audit", "target", p1.id);
+    const actions = new Set(partnerAudit.map((a) => String(a.fields.action || "")));
+    for (const action of ["partner.registered", "partner.status_changed", "wallet.adjusted"]) {
+      assert(actions.has(action), `platform_audit is missing ${action}`);
+    }
+    const leadAudit = await saQueryDocs("platform_audit", "target", lead1.id);
+    const leadActions = new Set(leadAudit.map((a) => String(a.fields.action || "")));
+    assert(leadActions.has("partner.lead_submitted") && leadActions.has("lead.approved"), "platform_audit is missing lead submission or approval");
+    const withdrawalAudit = await saQueryDocs("platform_audit", "target", withdrawal1.id);
+    const withdrawalActions = new Set(withdrawalAudit.map((a) => String(a.fields.action || "")));
+    assert(withdrawalActions.has("partner.withdrawal_requested") && withdrawalActions.has("withdrawal.updated"), "platform_audit is missing withdrawal actions");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1015,6 +1653,11 @@ async function cleanup() {
   const adminToken = adminUser?.idToken;
 
   for (const org of created.orgs) {
+    try {
+      await saDeleteDocs(await saQueryDocs("financial_transactions", "orgId", org.id), "financial transaction");
+    } catch (err) {
+      warn(`could not delete financial transactions for workspace ${org.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
     if (!adminToken) {
       warn(`No admin token; workspace "${org.name}" (${org.id}) was not purged.`);
       continue;
@@ -1035,8 +1678,32 @@ async function cleanup() {
     try {
       await saRequest("DELETE", `${FIRESTORE}/prospects/${id}`, undefined, "delete test prospect");
       await saRequest("DELETE", `${FIRESTORE}/prospect_private/${id}`, undefined, "delete test prospect_private");
+      await saRequest("DELETE", `${FIRESTORE}/lead_attribution/${id}`, undefined, "delete test lead_attribution");
     } catch (err) {
       warn(`could not delete prospect ${id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  for (const p of created.partners || []) {
+    try {
+      await saDeleteDocs(await saQueryDocs("partner_leads", "contributorId", p.id), "partner lead");
+      await saDeleteDocs(await saQueryDocs("partner_withdrawals", "partnerId", p.id), "partner withdrawal");
+      await saDeleteDocs(await saQueryDocs("partner_tickets", "partnerId", p.id), "partner ticket");
+      await saDeleteDocs(await saQueryDocs("lead_registry", "partnerId", p.id), "lead registry");
+      await saDeleteDocs(await saQueryDocs("financial_transactions", "partnerId", p.id), "financial transaction");
+      for (const path of [`partners/${p.id}`, `partners/${p.id}/wallet/current`, `partners/${p.id}/private/payout`]) {
+        await saRequest("DELETE", `${FIRESTORE}/${path}`, undefined, "delete partner data");
+      }
+      console.log(`  removed referral partner ${p.id}`);
+    } catch (err) {
+      warn(`could not remove referral partner ${p.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  for (const path of new Set(created.extraDocs || [])) {
+    try {
+      await saRequest("DELETE", `${FIRESTORE}/${path}`, undefined, "delete referral test data");
+    } catch (err) {
+      warn(`could not delete ${path}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

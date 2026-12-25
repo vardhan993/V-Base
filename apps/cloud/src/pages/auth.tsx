@@ -40,16 +40,17 @@ function AuthShell({ children, title, subtitle }: { children: React.ReactNode; t
 export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { firebaseUser } = useAuth();
-  const next = params.get("next") || "/app";
+  const { firebaseUser, me } = useAuth();
+  const nextParam = params.get("next") || "";
+  const target = nextParam || (me?.partner ? "/partner" : me?.org ? "/app" : "/onboarding");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (firebaseUser) navigate(next, { replace: true });
-  }, [firebaseUser, next, navigate]);
+    if (firebaseUser && me) navigate(target, { replace: true });
+  }, [firebaseUser, me, target, navigate]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -57,7 +58,6 @@ export function LoginPage() {
     setBusy(true);
     try {
       await loginWithEmail(email.trim(), password);
-      navigate(next, { replace: true });
     } catch (err) {
       setError(firebaseMessage(err));
     } finally {
@@ -87,7 +87,6 @@ export function LoginPage() {
             setError("");
             try {
               await loginWithGoogle();
-              navigate(next, { replace: true });
             } catch (err) {
               setError(firebaseMessage(err));
             }
@@ -96,7 +95,10 @@ export function LoginPage() {
           Continue with Google
         </Button>
         <p className="text-center text-sm text-slate-500">
-          New to V-Base? <Link to="/signup" className="font-semibold text-indigo-600">Create an account</Link>
+          New to V-Base? <Link to={`/signup${nextParam ? `?next=${encodeURIComponent(nextParam)}` : ""}`} className="font-semibold text-indigo-600">Create an account</Link>
+        </p>
+        <p className="text-center text-xs text-slate-400">
+          Referral partner? <Link to="/partner" className="font-semibold text-indigo-600">Open the partner dashboard</Link>
         </p>
       </form>
     </AuthShell>
@@ -114,6 +116,9 @@ export interface PendingOnboarding {
 
 export function SignupPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = params.get("next") || "";
+  const isPartnerSignup = next.startsWith("/partner");
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -145,7 +150,7 @@ export function SignupPage() {
       };
       localStorage.setItem("vbase:onboarding", JSON.stringify(pending));
       toast("Account created. Check your email to verify your address.", "success");
-      navigate("/verify-email", { replace: true });
+      navigate(`/verify-email${next ? `?next=${encodeURIComponent(next)}` : ""}`, { replace: true });
     } catch (err) {
       setError(firebaseMessage(err));
     } finally {
@@ -166,8 +171,8 @@ export function SignupPage() {
         <Field label="Password" required hint="At least 8 characters.">
           <Input type="password" required minLength={8} value={form.password} onChange={set("password")} placeholder="••••••••" autoComplete="new-password" />
         </Field>
-        <Field label="Company name" required>
-          <Input required minLength={2} value={form.companyName} onChange={set("companyName")} placeholder="Acme Recruiting" />
+        <Field label={isPartnerSignup ? "Company / own name" : "Company name"} required={!isPartnerSignup}>
+          <Input required={!isPartnerSignup} minLength={isPartnerSignup ? 0 : 2} value={form.companyName} onChange={set("companyName")} placeholder={isPartnerSignup ? "Optional for referral partners" : "Acme Recruiting"} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Industry">
@@ -209,7 +214,7 @@ export function SignupPage() {
             setError("");
             try {
               await loginWithGoogle();
-              navigate("/app", { replace: true });
+              navigate(next || "/app", { replace: true });
             } catch (err) {
               setError(firebaseMessage(err));
             }
@@ -290,6 +295,7 @@ export function VerifyEmailPage() {
       const verified = Boolean(data?.user.emailVerified);
       if (verified) {
         if (next) navigate(next, { replace: true });
+        else if (data?.partner) navigate("/partner", { replace: true });
         else if (data?.org) navigate("/app", { replace: true });
         else navigate("/onboarding", { replace: true });
       } else {

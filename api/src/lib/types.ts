@@ -83,6 +83,7 @@ export interface UserDoc {
   email: string;
   name: string;
   orgId: string | null;
+  partnerId?: string | null;
   status: "active" | "disabled";
   onboarding?: {
     companyName?: string;
@@ -122,6 +123,21 @@ export interface OrgDoc {
   settings: Record<string, unknown>;
   usage: { day: string; searches: number; unlocks: number; exports: number };
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface PartnerWalletDoc {
+  pendingUnits: number;
+  approvedUnits: number;
+  reservedUnits: number;
+  lifetimeUnits: number;
+  paidUnits: number;
+  reversedUnits: number;
+  paidPaise: number;
+  frozen: boolean;
+  frozenReason?: string;
+  frozenAt?: string;
+  frozenBy?: string;
   updatedAt: string;
 }
 

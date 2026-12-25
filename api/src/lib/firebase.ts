@@ -225,7 +225,15 @@ export async function getDocs(env: Env, paths: string[]): Promise<Array<FsDoc | 
   });
   if (!res.ok) await throwFs(res);
   const rows = (await res.json()) as Array<{ found?: { name: string; updateTime: string; fields?: Record<string, FsValue> }; missing?: string }>;
-  return rows.map((r) => (r.found ? docFromJson(r.found) : null));
+  const byName = new Map<string, { found?: { name: string; updateTime: string; fields?: Record<string, FsValue> }; missing?: string }>();
+  for (const r of rows) {
+    const name = r.found?.name || r.missing;
+    if (name) byName.set(name, r);
+  }
+  return paths.map((p) => {
+    const r = byName.get(docName(env, p));
+    return r?.found ? docFromJson(r.found) : null;
+  });
 }
 
 export async function listCollection(
@@ -313,7 +321,7 @@ export interface Write {
   updateMask?: { fieldPaths: string[] };
   currentDocument?: Precondition;
   delete?: string;
-  transform?: { document: string; fieldTransforms: Array<{ fieldPath: string; increment: number }> };
+  transform?: { document: string; fieldTransforms: Array<{ fieldPath: string; increment: FsValue }> };
 }
 
 export async function commit(env: Env, writes: Write[]): Promise<void> {
@@ -347,7 +355,7 @@ export function incrementTransform(env: Env, path: string, deltas: Record<string
       document: docName(env, path),
       fieldTransforms: Object.entries(deltas)
         .filter(([, v]) => Number.isFinite(v) && v !== 0)
-        .map(([fieldPath, increment]) => ({ fieldPath, increment })),
+        .map(([fieldPath, increment]) => ({ fieldPath, increment: toFsValue(increment) })),
     },
   };
 }

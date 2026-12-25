@@ -1,5 +1,35 @@
 export type Role = "owner" | "admin" | "manager" | "sales" | "viewer";
 
+export interface PartnerTierDef {
+  id: string;
+  name: string;
+  minApprovedLeads: number;
+  minUnlocks: number;
+  commissionBps: number;
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  defaultCommissionBps: number;
+  tiers: PartnerTierDef[];
+  categoryRates: Record<string, number>;
+  minCommissionUnits: number;
+  maxCommissionUnits: number | null;
+  allowFractionalCredits: boolean;
+  creditToInrPaise: number;
+  minWithdrawalPaise: number;
+  commissionApprovalRequired: boolean;
+  dataSourceNotice: string;
+}
+
+export interface PartnerSummary {
+  id: string;
+  partnerCode: string;
+  status: string;
+  tier: string;
+  name: string;
+}
+
 export interface PackageDef {
   id: string;
   name: string;
@@ -36,6 +66,7 @@ export interface PublicConfig {
   maintenance: { enabled: boolean; message: string };
   legal: Record<string, LegalDoc>;
   paymentMode: string;
+  referral?: ReferralConfig;
 }
 
 export interface Wallet {
@@ -83,6 +114,7 @@ export interface MeResponse {
   isPlatformAdmin: boolean;
   wallet: Wallet | null;
   pendingInvites: Array<{ orgName?: string; inviteId?: string; role?: string }>;
+  partner: PartnerSummary | null;
   platform: {
     unlockCost: number;
     starterCredits: number;
@@ -162,7 +194,17 @@ export interface LedgerEntry {
   createdAt: string;
 }
 
-export type CrmCollection = "contacts" | "companies" | "leads" | "opportunities" | "tasks" | "activities";
+export type CrmCollection =
+  | "contacts"
+  | "companies"
+  | "leads"
+  | "opportunities"
+  | "tasks"
+  | "activities"
+  | "products"
+  | "quotes"
+  | "campaigns"
+  | "sequences";
 
 export interface CrmRecord {
   id: string;

@@ -18,7 +18,7 @@ import {
 import { withId, idOf } from "../lib/firebase";
 import { requireCaller } from "../lib/auth";
 import { bumpStats, createNotification } from "../lib/access";
-import { DEFAULT_CONFIG, getConfig, type PlatformConfig } from "../lib/config";
+import { DEFAULT_CONFIG, getConfig, mergeReferralConfig, type PlatformConfig } from "../lib/config";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
 
 const app = new Hono<AppEnv>();
@@ -441,6 +441,32 @@ const ConfigSchema = z.object({
   legal: z.record(z.string(), z.object({ title: z.string().max(120), body: z.string().max(20000), updatedAt: z.string().optional() })).optional(),
   packages: z.array(PackageSchema).max(30).optional(),
   paymentMode: z.literal("manual").optional(),
+  referral: z
+    .object({
+      enabled: z.boolean().optional(),
+      defaultCommissionBps: z.number().int().min(0).max(10_000).optional(),
+      tiers: z
+        .array(
+          z.object({
+            id: z.string().trim().min(1).max(40),
+            name: z.string().trim().min(1).max(80),
+            minApprovedLeads: z.number().int().min(0).max(1_000_000),
+            minUnlocks: z.number().int().min(0).max(1_000_000),
+            commissionBps: z.number().int().min(0).max(10_000),
+          })
+        )
+        .max(20)
+        .optional(),
+      categoryRates: z.record(z.string(), z.number().int().min(0).max(10_000)).optional(),
+      minCommissionUnits: z.number().int().min(0).max(100_000_000).optional(),
+      maxCommissionUnits: z.number().int().min(0).max(100_000_000).nullable().optional(),
+      allowFractionalCredits: z.boolean().optional(),
+      creditToInrPaise: z.number().int().min(1).max(100_000_000).optional(),
+      minWithdrawalPaise: z.number().int().min(0).max(1_000_000_000).optional(),
+      commissionApprovalRequired: z.boolean().optional(),
+      dataSourceNotice: z.string().trim().max(2000).optional(),
+    })
+    .optional(),
 });
 
 app.get("/admin/config", async (c) => {
@@ -473,10 +499,11 @@ app.put("/admin/config", async (c) => {
       createdAt: a.createdAt || nowIso(),
     })),
     packages: body.packages ? body.packages : current.packages,
+    referral: mergeReferralConfig(body.referral ? { ...current.referral, ...body.referral } : current.referral),
     paymentMode: "manual",
     updatedAt: nowIso(),
   };
-  const merged: PlatformConfig = { ...DEFAULT_CONFIG, ...next };
+  const merged: PlatformConfig = { ...DEFAULT_CONFIG, ...next, referral: next.referral };
   await commit(c.env, [updateWrite(c.env, "settings/platform", merged as unknown as Record<string, unknown>)]);
   await platformAudit(c.env, admin, "config.updated", "settings/platform", { keys: Object.keys(body) });
   return c.json({ ok: true, config: merged });

@@ -30,5 +30,31 @@ service cloud.firestore {
     match /settings/{doc} {
       allow read, write: if false;
     }
+    // Referral partner system: partners, leads, earnings ledgers, withdrawals,
+    // payout details, financial transactions and attribution/duplicate records.
+    match /partners/{partnerId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /partner_leads/{leadId} {
+      allow read, write: if false;
+    }
+    match /partner_withdrawals/{withdrawalId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /partner_tickets/{ticketId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /partner_uids/{uid} {
+      allow read, write: if false;
+    }
+    match /lead_attribution/{prospectId} {
+      allow read, write: if false;
+    }
+    match /lead_registry/{keyId} {
+      allow read, write: if false;
+    }
+    match /financial_transactions/{txId} {
+      allow read, write: if false;
+    }
   }
 }

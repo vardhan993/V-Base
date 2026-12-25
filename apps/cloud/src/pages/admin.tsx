@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Activity,
   Building2,
@@ -33,6 +34,7 @@ import {
   TabsTrigger,
   Textarea,
   statusTone,
+  buttonClasses,
 } from "@/components/ui";
 import type { PackageDef, PublicConfig, TicketMessage } from "@/lib/types";
 import { formatDate, formatMoney, TICKET_STATUSES } from "@/lib/utils";
@@ -531,6 +533,7 @@ export function AdminPage() {
         subtitle="Platform-wide customers, credits, configuration, support and audit. Access is server-enforced."
         actions={
           <>
+            <Link to="/admin/referrals" className={buttonClasses("primary")}><Users className="h-4 w-4" /> Referral & earnings center</Link>
             <Button variant="outline" onClick={() => loadOverview()}><RefreshCw className="h-4 w-4" /> Refresh</Button>
             <Button variant="outline" onClick={async () => { try { await downloadAndSave("/admin/export", "vbase-platform-config.json"); toast("Platform configuration exported.", "success"); } catch (e) { toast(e instanceof Error ? e.message : "Export failed.", "error"); } }}>
               <Download className="h-4 w-4" /> Export config

@@ -33,6 +33,89 @@ export interface LegalDoc {
   updatedAt: string;
 }
 
+export interface PartnerTierDef {
+  id: string;
+  name: string;
+  minApprovedLeads: number;
+  minUnlocks: number;
+  commissionBps: number;
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  defaultCommissionBps: number;
+  tiers: PartnerTierDef[];
+  categoryRates: Record<string, number>;
+  minCommissionUnits: number;
+  maxCommissionUnits: number | null;
+  allowFractionalCredits: boolean;
+  creditToInrPaise: number;
+  minWithdrawalPaise: number;
+  commissionApprovalRequired: boolean;
+  dataSourceNotice: string;
+}
+
+export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
+  enabled: true,
+  defaultCommissionBps: 2000,
+  tiers: [
+    { id: "starter", name: "Starter", minApprovedLeads: 0, minUnlocks: 0, commissionBps: 2000 },
+    { id: "silver", name: "Silver", minApprovedLeads: 10, minUnlocks: 5, commissionBps: 2500 },
+    { id: "gold", name: "Gold", minApprovedLeads: 50, minUnlocks: 25, commissionBps: 3000 },
+    { id: "platinum", name: "Platinum", minApprovedLeads: 100, minUnlocks: 100, commissionBps: 3500 },
+  ],
+  categoryRates: {},
+  minCommissionUnits: 0,
+  maxCommissionUnits: null,
+  allowFractionalCredits: true,
+  creditToInrPaise: 1000,
+  minWithdrawalPaise: 50000,
+  commissionApprovalRequired: true,
+  dataSourceNotice:
+    "Submit only business contact data that you collected lawfully for business purposes. Do not submit stolen, unlawfully obtained, misleading, personal or prohibited data. V-Base may reject, suspend or remove any lead and suspend the contributor account.",
+};
+
+export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined | null): ReferralConfig {
+  const src = input || {};
+  const int = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = typeof v === "number" ? Math.round(v) : Number.NaN;
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
+  const tiers =
+    Array.isArray(src.tiers) && src.tiers.length > 0
+      ? src.tiers.map((t, i) => ({
+          id: String(t?.id || `tier-${i + 1}`).trim().slice(0, 40),
+          name: String(t?.name || t?.id || `Tier ${i + 1}`).trim().slice(0, 80),
+          minApprovedLeads: int(t?.minApprovedLeads, 0, 0, 1_000_000),
+          minUnlocks: int(t?.minUnlocks, 0, 0, 1_000_000),
+          commissionBps: int(t?.commissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, 10_000),
+        }))
+      : DEFAULT_REFERRAL_CONFIG.tiers.map((t) => ({ ...t }));
+  const categoryRates: Record<string, number> = {};
+  if (src.categoryRates && typeof src.categoryRates === "object") {
+    for (const [k, v] of Object.entries(src.categoryRates)) {
+      const n = typeof v === "number" ? Math.round(v) : Number.NaN;
+      if (k.trim() && Number.isFinite(n)) categoryRates[k.trim().slice(0, 80)] = Math.min(10_000, Math.max(0, n));
+    }
+  }
+  const max = src.maxCommissionUnits === null ? null : src.maxCommissionUnits === undefined ? DEFAULT_REFERRAL_CONFIG.maxCommissionUnits : int(src.maxCommissionUnits, 0, 0, 100_000_000);
+  return {
+    ...DEFAULT_REFERRAL_CONFIG,
+    ...src,
+    enabled: src.enabled !== false,
+    defaultCommissionBps: int(src.defaultCommissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, 10_000),
+    tiers,
+    categoryRates,
+    minCommissionUnits: int(src.minCommissionUnits, DEFAULT_REFERRAL_CONFIG.minCommissionUnits, 0, 100_000_000),
+    maxCommissionUnits: max,
+    allowFractionalCredits: src.allowFractionalCredits !== false,
+    creditToInrPaise: int(src.creditToInrPaise, DEFAULT_REFERRAL_CONFIG.creditToInrPaise, 1, 100_000_000),
+    minWithdrawalPaise: int(src.minWithdrawalPaise, DEFAULT_REFERRAL_CONFIG.minWithdrawalPaise, 0, 1_000_000_000),
+    commissionApprovalRequired: src.commissionApprovalRequired !== false,
+    dataSourceNotice: String(src.dataSourceNotice ?? DEFAULT_REFERRAL_CONFIG.dataSourceNotice).slice(0, 2000),
+  };
+}
+
 export interface PlatformConfig {
   companyName: string;
   supportEmail: string;
@@ -53,6 +136,7 @@ export interface PlatformConfig {
   legal: Record<string, LegalDoc>;
   paymentMode: "manual";
   supportNote: string;
+  referral: ReferralConfig;
   updatedAt: string;
 }
 
@@ -184,6 +268,7 @@ export const DEFAULT_CONFIG: PlatformConfig = {
   },
   paymentMode: "manual",
   supportNote: "",
+  referral: DEFAULT_REFERRAL_CONFIG,
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -199,6 +284,7 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
     legal: { ...DEFAULT_CONFIG.legal, ...(data.legal || {}) },
     maintenance: { ...DEFAULT_CONFIG.maintenance, ...(data.maintenance || {}) },
     categoryCosts: data.categoryCosts || {},
+    referral: mergeReferralConfig(data.referral),
   };
 }
 
@@ -223,5 +309,18 @@ export function publicConfig(config: PlatformConfig) {
     maintenance: config.maintenance,
     legal: config.legal,
     paymentMode: config.paymentMode,
+    referral: {
+      enabled: config.referral.enabled,
+      defaultCommissionBps: config.referral.defaultCommissionBps,
+      tiers: config.referral.tiers,
+      categoryRates: config.referral.categoryRates,
+      minCommissionUnits: config.referral.minCommissionUnits,
+      maxCommissionUnits: config.referral.maxCommissionUnits,
+      allowFractionalCredits: config.referral.allowFractionalCredits,
+      creditToInrPaise: config.referral.creditToInrPaise,
+      minWithdrawalPaise: config.referral.minWithdrawalPaise,
+      commissionApprovalRequired: config.referral.commissionApprovalRequired,
+      dataSourceNotice: config.referral.dataSourceNotice,
+    },
   };
 }

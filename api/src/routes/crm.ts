@@ -12,6 +12,7 @@ import {
   runQuery,
   updateWrite,
   type StructuredQuery,
+  type Write,
 } from "../lib/firebase";
 import { requireOrg } from "../lib/auth";
 import { rateLimit, requireModule, requirePermission, writeAudit } from "../lib/access";
@@ -142,7 +143,54 @@ const ActivitySchema = z.object({
   occurredAt: optStr(40),
 });
 
-type CollectionName = "contacts" | "companies" | "leads" | "opportunities" | "tasks" | "activities";
+const ProductSchema = z.object({
+  name: str(200).min(1),
+  sku: optStr(80),
+  category: optStr(120),
+  price: z.number().min(0).max(1e12).optional().default(0),
+  currency: optStr(8),
+  taxPercent: z.number().min(0).max(100).optional().default(0),
+  description: optStr(2000),
+  notes: optStr(2000),
+});
+
+const QuoteSchema = z.object({
+  title: str(200).min(1),
+  quoteNumber: optStr(80),
+  company: optStr(200),
+  opportunityId: optStr(80),
+  status: z.enum(["Draft", "Sent", "Accepted", "Rejected", "Expired"]).optional().default("Draft"),
+  currency: optStr(8),
+  subtotal: z.number().min(0).max(1e12).optional().default(0),
+  taxPercent: z.number().min(0).max(100).optional().default(0),
+  total: z.number().min(0).max(1e12).optional().default(0),
+  validUntil: optStr(40),
+  notes: optStr(4000),
+});
+
+const CampaignSchema = z.object({
+  name: str(200).min(1),
+  channel: z.enum(["Email", "LinkedIn", "Phone", "Event"]).optional().default("Email"),
+  status: z.enum(["Draft", "Active", "Paused", "Completed"]).optional().default("Draft"),
+  audienceTag: optStr(80),
+  goal: optStr(300),
+  startDate: optStr(40),
+  endDate: optStr(40),
+  budget: z.number().min(0).max(1e12).optional().default(0),
+  notes: optStr(2000),
+});
+
+const SequenceSchema = z.object({
+  name: str(200).min(1),
+  description: optStr(500),
+  status: z.enum(["Draft", "Active", "Paused"]).optional().default("Draft"),
+  audienceTag: optStr(80),
+  stepsCount: z.number().int().min(1).max(50).optional().default(3),
+  stepsText: optStr(4000),
+  notes: optStr(2000),
+});
+
+type CollectionName = "contacts" | "companies" | "leads" | "opportunities" | "tasks" | "activities" | "products" | "quotes" | "campaigns" | "sequences";
 
 interface CollectionDef {
   schema: z.ZodTypeAny;
@@ -219,6 +267,50 @@ const COLLECTIONS: Record<CollectionName, CollectionDef> = {
       occurred: { field: "occurredAt", dir: "DESCENDING" },
     },
   },
+  products: {
+    schema: ProductSchema,
+    protectedFields: [],
+    filters: ["category"],
+    sorts: {
+      created: { field: "createdAt", dir: "DESCENDING" },
+      updated: { field: "updatedAt", dir: "DESCENDING" },
+      name: { field: "name", dir: "ASCENDING" },
+      price: { field: "price", dir: "DESCENDING" },
+    },
+  },
+  quotes: {
+    schema: QuoteSchema,
+    protectedFields: [],
+    filters: ["status", "company"],
+    sorts: {
+      created: { field: "createdAt", dir: "DESCENDING" },
+      updated: { field: "updatedAt", dir: "DESCENDING" },
+      title: { field: "title", dir: "ASCENDING" },
+      total: { field: "total", dir: "DESCENDING" },
+      validUntil: { field: "validUntil", dir: "ASCENDING" },
+    },
+  },
+  campaigns: {
+    schema: CampaignSchema,
+    protectedFields: [],
+    filters: ["status", "channel"],
+    sorts: {
+      created: { field: "createdAt", dir: "DESCENDING" },
+      updated: { field: "updatedAt", dir: "DESCENDING" },
+      name: { field: "name", dir: "ASCENDING" },
+      startDate: { field: "startDate", dir: "ASCENDING" },
+    },
+  },
+  sequences: {
+    schema: SequenceSchema,
+    protectedFields: [],
+    filters: ["status"],
+    sorts: {
+      created: { field: "createdAt", dir: "DESCENDING" },
+      updated: { field: "updatedAt", dir: "DESCENDING" },
+      name: { field: "name", dir: "ASCENDING" },
+    },
+  },
 };
 
 function getDef(name: string): CollectionDef {
@@ -247,7 +339,7 @@ function sanitizeOut(caller: Caller, name: string, id: string, data: Record<stri
 }
 
 function buildTokens(name: string, doc: Record<string, unknown>): string[] {
-  const base = [doc.fullName, doc.name, doc.title, doc.company, doc.email, doc.notes, doc.subject, doc.body, doc.industry, doc.city, doc.country, doc.phone];
+  const base = [doc.fullName, doc.name, doc.title, doc.company, doc.email, doc.notes, doc.description, doc.subject, doc.body, doc.stepsText, doc.sku, doc.quoteNumber, doc.audienceTag, doc.industry, doc.city, doc.country, doc.phone];
   if (Array.isArray(doc.tags)) base.push((doc.tags as unknown[]).join(" "));
   if (name === "activities" && Array.isArray(doc.tokens) === false) base.push(doc.type);
   return tokenize(...base);
@@ -479,7 +571,19 @@ app.post("/crm/:collection", async (c) => {
     }
   }
 
-  const id = randomId(name === "activities" ? "act" : name === "opportunities" ? "opp" : name === "companies" ? "cmp" : name === "leads" ? "lead" : name === "tasks" ? "tsk" : "con");
+  const idPrefix: Record<CollectionName, string> = {
+    contacts: "con",
+    companies: "cmp",
+    leads: "lead",
+    opportunities: "opp",
+    tasks: "tsk",
+    activities: "act",
+    products: "prd",
+    quotes: "qte",
+    campaigns: "cmpgn",
+    sequences: "seq",
+  };
+  const id = randomId(idPrefix[name as CollectionName] || "rec");
   const now = nowIso();
   const doc: Record<string, unknown> = {
     ...input,
@@ -519,6 +623,21 @@ app.post("/crm/:collection", async (c) => {
       automated: true,
     });
     writes.push(createWrite(c.env, `orgs/${caller.orgId}/tasks/${followUpTaskId}`, taskDoc));
+  }
+  if (name === "leads") {
+    const createdActivityId = randomId("act");
+    writes.push(createWrite(c.env, `orgs/${caller.orgId}/activities/${createdActivityId}`, internalFields("activities", {
+      type: "note",
+      subject: `Lead created: ${String(input.name)}`,
+      body: "",
+      relatedType: "lead",
+      relatedId: id,
+      userId: caller.uid,
+      userName: caller.user.name,
+      occurredAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })));
   }
 
   await commit(c.env, writes);
@@ -578,6 +697,47 @@ app.patch("/crm/:collection/:id", async (c) => {
       })),
     ]);
   }
+  // Opportunity stage changes are logged; won deals get a kickoff task when automation is on.
+  if (name === "opportunities" && typeof patch.stage === "string" && patch.stage !== existing.data.stage) {
+    const now = nowIso();
+    const actId = randomId("act");
+    const autoWrites: Write[] = [
+      createWrite(c.env, `orgs/${caller.orgId}/activities/${actId}`, internalFields("activities", {
+        type: "note",
+        subject: `Opportunity stage: ${String(existing.data.stage || "New")} → ${patch.stage}`,
+        body: "",
+        relatedType: "opportunity",
+        relatedId: id,
+        userId: caller.uid,
+        userName: caller.user.name,
+        occurredAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    ];
+    if (patch.stage === "Won" && caller.org.settings?.automationEnabled !== false) {
+      const taskId = randomId("tsk");
+      const due = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+      autoWrites.push(
+        createWrite(c.env, `orgs/${caller.orgId}/tasks/${taskId}`, internalFields("tasks", {
+          title: `Kickoff for ${String(merged.name || "won deal")}`,
+          type: "follow_up",
+          dueDate: due,
+          status: "open",
+          priority: "high",
+          ownerId: String(merged.ownerId || caller.uid),
+          relatedType: "opportunity",
+          relatedId: id,
+          notes: "Created automatically when the opportunity was marked Won.",
+          createdAt: now,
+          updatedAt: now,
+          createdBy: caller.uid,
+          automated: true,
+        }))
+      );
+    }
+    await commit(c.env, autoWrites);
+  }
   await writeAudit(c.env, caller.orgId, caller, `crm.${name}.updated`, id, { fields: Object.keys(patch) });
   return c.json({ ok: true, item: sanitizeOut(caller, name, id, stored) });
 });
@@ -595,5 +755,9 @@ app.delete("/crm/:collection/:id", async (c) => {
 
 void LEAD_STATUSES;
 void OPPORTUNITY_STAGES;
+void ProductSchema;
+void QuoteSchema;
+void CampaignSchema;
+void SequenceSchema;
 
 export default app;

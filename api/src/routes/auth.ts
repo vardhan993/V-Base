@@ -6,12 +6,13 @@ import { commit, createWrite, docName, getDoc, updateWrite } from "../lib/fireba
 import { requireCaller } from "../lib/auth";
 import { bumpStats, requireModule, writeAudit } from "../lib/access";
 import { getConfig } from "../lib/config";
+import { getPartnerForUser } from "../lib/referral";
 
 const app = new Hono<AppEnv>();
 
 app.get("/me", async (c) => {
   const caller = await requireCaller(c);
-  const config = await getConfig(c.env);
+  const [config, partnerProfile] = await Promise.all([getConfig(c.env), getPartnerForUser(c.env, caller.uid)]);
   let wallet: WalletDoc | null = null;
   if (caller.orgId) {
     const w = await getDoc(c.env, `orgs/${caller.orgId}/wallet/current`);
@@ -66,6 +67,15 @@ app.get("/me", async (c) => {
     isPlatformAdmin: caller.isPlatformAdmin,
     wallet,
     pendingInvites,
+    partner: partnerProfile
+      ? {
+          id: partnerProfile.id,
+          partnerCode: partnerProfile.partnerCode,
+          status: partnerProfile.status,
+          tier: partnerProfile.tier,
+          name: partnerProfile.name,
+        }
+      : null,
     platform: {
       unlockCost: config.unlockCost,
       starterCredits: config.starterCredits,
