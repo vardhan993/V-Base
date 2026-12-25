@@ -1,85 +1,103 @@
 name: CI
 
-# Backend tests run against a real PostgreSQL (the app requires one) and the
-# frontend build runs TypeScript + Vite. Both must pass before a push counts.
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
-# Least privilege: jobs only need to read the repository. This limits the
-# blast radius of the default GITHUB_TOKEN (no package/container writes).
 permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend tests (PostgreSQL)
+  api:
+    name: API type-check and tests
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: vbase
-          POSTGRES_PASSWORD: vbase_dev_pw
-          POSTGRES_DB: vbase_test
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U vbase"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      VBASE_TEST_DATABASE_URL: postgresql+asyncpg://vbase:vbase_dev_pw@127.0.0.1:5433/vbase_test
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install backend + test dependencies
-        run: pip install -e backend[dev]
-
-      - name: Assert PostgreSQL is reachable
-        # The suite skips (silently greening) without a database. Fail loudly
-        # if the service container is not up.
-        run: python -c "import socket; s = socket.create_connection(('127.0.0.1', 5433), timeout=5)"
-
-      - name: Run test suite (applies Alembic migrations itself)
-        run: python -m pytest tests -q
-        # tests/backend/conftest.py points DATABASE_URL at the service container
-        # and applies the project's own Alembic migrations before the tests.
-
-  frontend:
-    name: Frontend build (TypeScript + Vite)
-    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          # the lockfile pins a wrangler version that requires Node >= 22
           node-version: "22"
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: api/package-lock.json
 
-      - name: Install
+      - name: Install API dependencies
         run: npm ci
-        working-directory: apps/web
+        working-directory: api
 
-      - name: Build (tsc -b && vite build)
+      - name: API type-check
+        run: npm run type-check
+        working-directory: api
+
+      - name: API tests
+        run: npm test
+        working-directory: api
+
+  frontend:
+    name: Frontend type-check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/cloud/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/cloud
+
+      - name: Frontend type-check
+        run: npm run type-check
+        working-directory: apps/cloud
+
+      - name: Frontend build
         run: npm run build
-        working-directory: apps/web
+        working-directory: apps/cloud
 
-      - name: Validate Wrangler config (no upload)
-        run: npx wrangler deploy --dry-run
-        working-directory: apps/web
+  smoke:
+    name: Smoke test against deployed app
+    runs-on: ubuntu-latest
+    needs: [api, frontend]
+    timeout-minutes: 20
+    if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' && vars.FIREBASE_PROJECT_ID != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Write service-account key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Repository secret FIREBASE_SERVICE_ACCOUNT is not set."
+            exit 1
+          fi
+          KEY_FILE="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+      - name: Run smoke test
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ runner.temp }}/firebase-sa.json
+          VBASE_API_URL: ${{ vars.VBASE_API_URL || 'https://v-base.chitralakeerthivardhan.workers.dev/api/v1' }}
+          VBASE_SITE_URL: ${{ vars.VBASE_SITE_URL || format('https://{0}.web.app', vars.FIREBASE_PROJECT_ID) }}
+        run: node scripts/smoke-e2e.mjs
+
+      - name: Remove service-account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
