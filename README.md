@@ -15,10 +15,9 @@ The commercial stack runs on free tiers only:
 | Database | Cloud Firestore (Spark plan), server-side pagination, workspace-scoped subcollections |
 | Backend API | Cloudflare Workers, TypeScript, Hono, namespace `/api/v1` |
 | Privileged Firestore access | Firestore REST API with a Google service account held in Cloudflare secrets |
-| Legacy stack (preserved) | `apps/web` + `backend` (FastAPI/PostgreSQL) — kept as the legacy app and data source; Render deployment config removed; not used by the new product |
 
 **Canonical live site:** https://v-basedb.web.app (API: `https://v-base.chitralakeerthivardhan.workers.dev/api/v1`).
-The old address `https://vbasecrm.freebuff.page/` is a separate, earlier deployment of the preserved `apps/web` + `backend` stack on Freebuff Sites / Render / Neon. Its CRM features have been ported to the new Firebase + Cloudflare Workers app; the legacy folders are kept for reference and data migration only.
+The canonical product is the Firebase + Cloudflare Workers app in `apps/cloud` + `api`.
 
 Nothing here enables paid billing. A feature that needs a paid plan is labelled as such.
 
@@ -65,8 +64,7 @@ scripts/migrate_prospects_to_firestore.py
                             Back up legacy PostgreSQL contacts and import them via the
                             admin import endpoint (masking happens on the server)
 
-apps/web/ + backend/        Legacy single-tenant FastAPI/PostgreSQL app (reference/data source)
-docs/                       Historical docs (legacy Render/Convex notes are outdated)
+docs/                       Project documentation
 ```
 
 ---
@@ -409,6 +407,5 @@ Not executed: `scripts/smoke-e2e.mjs` against a deployed project, live deploymen
 8. **Quota handling**: daily limits and low-credit warnings are implemented; Firebase Spark daily read/write quotas are not monitored in real time. When Firestore rejects a call the API returns a clear `STORAGE_ERROR` (503).
 9. **Data quality**: verification status comes from imported source data; V-Base does not perform email/phone verification and never labels a contact verified without a verification event.
 10. **Legal**: all legal texts are editable templates and need review for your jurisdiction. Opt-out suppression for outreach is described in the Acceptable Use template but there is no automated suppression list yet.
-11. **Legacy app**: `apps/web` and `backend/` remain in the repository as reference/data source; the old Render service is no longer configured. Do not run both product frontends against the same domain.
 12. **Category cost overrides** exist in platform config and are honoured by unlock pricing; the Super Admin UI edits the default cost and packages, while category overrides are set via config/API.
 13. **No environment was live-tested**: the tests above cover pure logic and builds. Tenant isolation, unlock transactions and admin flows must be smoke-tested against your real Firebase project before taking paying customers (see the launch checklist in `docs/SAAS_LAUNCH_CHECKLIST.md`).

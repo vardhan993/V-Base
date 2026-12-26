@@ -1,18 +1,16 @@
-# Keep every production dependency current: security fixes for fastapi,
-# python-multipart, uvicorn and friends arrive on a regular cadence.
 version: 2
 updates:
-  - package-ecosystem: pip
-    directory: /backend
+  - package-ecosystem: npm
+    directory: /api
     schedule:
       interval: weekly
     groups:
-      python-deps:
+      npm-deps:
         patterns: ["*"]
     labels: [dependencies]
 
   - package-ecosystem: npm
-    directory: /apps/web
+    directory: /apps/cloud
     schedule:
       interval: weekly
     groups:

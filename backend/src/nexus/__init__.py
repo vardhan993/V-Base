@@ -1,3 +1,0 @@
-"""
-Nexus Intelligence application package.
-"""

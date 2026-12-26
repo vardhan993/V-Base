@@ -7,11 +7,7 @@
 .env.local
 .convex-home/
 .env.*.local
-backend/.env
-apps/web/.env
 !.env.example
-!backend/.env.example
-!apps/web/.env.example
 
 # Uploaded spreadsheets and generated backups contain real business data.
 uploads/
@@ -63,19 +59,6 @@ Thumbs.db
 .d/
 .d.freebuff/
 
-# Ad-hoc verification scripts dropped into the web app.
-apps/web/tmp-*.mjs
-
-# Cloudflare Wrangler build cache for the Sites deployment.
-apps/web/.wrangler/
-
-# Scratch/runtime output that must never be committed.
-tmp/
-.local-secrets/
-
-# Playwright output from `npm run test:e2e`.
-apps/web/test-results/
-apps/web/playwright-report/
 
 # V-Base cloud stack
 api/node_modules/
