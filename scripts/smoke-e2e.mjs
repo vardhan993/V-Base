@@ -371,6 +371,7 @@ async function bootstrapPlatformAdmin(user) {
     {
       fields: {
         active: { booleanValue: true },
+        role: { stringValue: "owner" },
         email: { stringValue: user.email },
         note: { stringValue: `Smoke test bootstrap (${RUN_TAG})` },
         createdAt: { stringValue: now },
@@ -1017,6 +1018,47 @@ async function saDeleteDocs(rows, label) {
   }
 }
 
+async function saListCollectionIds(parentPath) {
+  const ids = [];
+  let pageToken = null;
+  do {
+    const body = { pageSize: 100 };
+    if (pageToken) body.pageToken = pageToken;
+    const res = await saRequest("POST", `${FIRESTORE}/${parentPath}:listCollectionIds`, body, "list collection ids");
+    if (res.status === 404) break;
+    ids.push(...(res.data?.collectionIds || []));
+    pageToken = res.data?.nextPageToken || null;
+  } while (pageToken);
+  return ids;
+}
+
+async function saDeleteTree(parentPath) {
+  // Recursively delete every document and subcollection under a document path.
+  let collectionIds = [];
+  try {
+    collectionIds = await saListCollectionIds(parentPath);
+  } catch (err) {
+    // ignore
+  }
+  for (const cid of collectionIds) {
+    const collPath = `${parentPath}/${cid}`;
+    let pageToken = null;
+    do {
+      const url = `${FIRESTORE}/${collPath}?pageSize=500${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`;
+      const res = await saRequest("GET", url, undefined, "list docs for cleanup");
+      if (res.status === 404) break;
+      const docs = res.data?.documents || [];
+      for (const doc of docs) {
+        const relative = doc.name.split("/documents/")[1];
+        await saDeleteTree(relative);
+        await saRequest("DELETE", `https://firestore.googleapis.com/v1/${doc.name}`, undefined, "delete cleanup doc");
+      }
+      pageToken = res.data?.nextPageToken || null;
+      if (docs.length < 500) break;
+    } while (pageToken);
+  }
+}
+
 function referralPhone(suffix) {
   const n = (parseInt(hashKey(`${RUN_TAG}:${suffix}`).slice(0, 8), 16) % 900000000) + 100000000;
   return `+91 9${n}`;
@@ -1540,6 +1582,191 @@ async function runReferralFlow({ adminUser, ownerA, ownerB, orgA, orgB }) {
     const withdrawalActions = new Set(withdrawalAudit.map((a) => String(a.fields.action || "")));
     assert(withdrawalActions.has("partner.withdrawal_requested") && withdrawalActions.has("withdrawal.updated"), "platform_audit is missing withdrawal actions");
   });
+
+  group("Owner controls, health, transactions, workspace data and member access");
+  await pass("Platform owner health check reports service checks and normal users are blocked", async () => {
+    expectError(await api("GET", "/admin/health", { token: ownerA.idToken }), 403, "FORBIDDEN", "normal user health");
+    const health = expectStatus(await api("GET", "/admin/health", { token: adminUser.idToken }), 200, "GET /admin/health");
+    assert(["healthy", "degraded", "unhealthy"].includes(health.status), `health status is ${health.status}`);
+    assert(Array.isArray(health.checks) && health.checks.length >= 3, "health checks are missing");
+    const firestore = health.checks.find((x) => x.name === "Firestore");
+    assert(firestore && firestore.status === "ok", "Firestore health check is not ok");
+    assert(health.checks.some((x) => x.name === "Worker API" && x.status === "ok"), "Worker API health check is missing");
+    assert(health.checkedBy === adminUser.email, `health checkedBy is ${health.checkedBy}`);
+  });
+  await pass("Platform owner can list and inspect financial transactions", async () => {
+    expectError(await api("GET", "/admin/transactions", { token: ownerA.idToken }), 403, "FORBIDDEN", "normal user transactions");
+    const list = expectStatus(await api("GET", "/admin/transactions?pageSize=100", { token: adminUser.idToken }), 200, "GET /admin/transactions");
+    assert(Array.isArray(list.transactions) && list.transactions.length > 0, "transaction list is empty");
+    assert("nextPageToken" in list, "transaction list is missing nextPageToken");
+    const tx = list.transactions[0];
+    assert(tx.id, "transaction has no id");
+    const detail = expectStatus(
+      await api("GET", `/admin/transactions/${encodeURIComponent(tx.id)}`, { token: adminUser.idToken }),
+      200,
+      "GET /admin/transactions/:id"
+    );
+    assert(detail.transaction?.id === tx.id, "transaction detail id mismatch");
+    const filtered = expectStatus(
+      await api("GET", `/admin/transactions?pageSize=100&q=${encodeURIComponent(tx.id)}`, { token: adminUser.idToken }),
+      200,
+      "GET /admin/transactions?q"
+    );
+    assert(filtered.transactions.some((t) => t.id === tx.id), "transaction search did not return the transaction");
+  });
+  await pass("Platform owner can view workspace data collections", async () => {
+    expectError(
+      await api("GET", `/admin/orgs/${orgA}/data?collection=unlocks`, { token: ownerA.idToken }),
+      403,
+      "FORBIDDEN",
+      "normal user workspace data"
+    );
+    const data = expectStatus(
+      await api("GET", `/admin/orgs/${orgA}/data?collection=unlocks&pageSize=100`, { token: adminUser.idToken }),
+      200,
+      "GET /admin/orgs/:id/data"
+    );
+    assert(data.collection === "unlocks", "workspace data collection mismatch");
+    assert(Array.isArray(data.records) && data.records.some((r) => r.id === lead1.prospectId), "workspace unlock data is missing the unlocked partner lead");
+    expectError(
+      await api("GET", `/admin/orgs/${orgA}/data?collection=secrets`, { token: adminUser.idToken }),
+      400,
+      "INVALID_COLLECTION",
+      "unknown workspace data collection"
+    );
+  });
+  await pass("Platform owner member controls update roles and block owner assignment without transfer", async () => {
+    const memberUid = `smoke-member-${RUN_TAG}`;
+    await saRequest(
+      "PATCH",
+      `${FIRESTORE}/orgs/${orgA}/members/${memberUid}`,
+      {
+        fields: {
+          uid: { stringValue: memberUid },
+          email: { stringValue: `smoke.${RUN_TAG}.member@${EMAIL_DOMAIN}` },
+          name: { stringValue: "Smoke Member" },
+          role: { stringValue: "sales" },
+          status: { stringValue: "active" },
+          joinedAt: { stringValue: new Date().toISOString() },
+        },
+      },
+      "create smoke workspace member"
+    );
+    expectStatus(
+      await api("PATCH", `/admin/orgs/${orgA}/members/${memberUid}`, {
+        token: adminUser.idToken,
+        body: { role: "manager", status: "suspended" },
+      }),
+      200,
+      "update member role and status"
+    );
+    let detail = expectStatus(await api("GET", `/admin/orgs/${orgA}`, { token: adminUser.idToken }), 200, "GET org A after member update");
+    let member = detail.members.find((m) => m.uid === memberUid);
+    assert(member && member.role === "manager" && member.status === "suspended", "member update was not saved");
+    expectError(
+      await api("PATCH", `/admin/orgs/${orgA}/members/${memberUid}`, { token: adminUser.idToken, body: { role: "owner" } }),
+      400,
+      "OWNER_TRANSFER_REQUIRED",
+      "assign workspace owner role without transfer"
+    );
+    detail = expectStatus(await api("GET", `/admin/orgs/${orgA}`, { token: adminUser.idToken }), 200, "GET org A after blocked owner assignment");
+    member = detail.members.find((m) => m.uid === memberUid);
+    assert(member && member.role === "manager", "blocked owner assignment changed the member role");
+    expectError(
+      await api("PATCH", `/admin/orgs/${orgA}/members/${ownerA.uid}`, { token: adminUser.idToken, body: { role: "admin" } }),
+      400,
+      "OWNER_PROTECTED",
+      "demote workspace owner"
+    );
+    expectError(
+      await api("PATCH", `/admin/orgs/${orgA}/members/${ownerA.uid}`, { token: adminUser.idToken, body: { status: "suspended" } }),
+      400,
+      "OWNER_PROTECTED",
+      "suspend workspace owner"
+    );
+  });
+  await pass("Platform owner can manage administrators and normal users cannot", async () => {
+    expectError(
+      await api("POST", "/admin/admins", { token: ownerA.idToken, body: { email: ownerB.email, role: "admin" } }),
+      403,
+      "FORBIDDEN",
+      "normal user grants platform admin"
+    );
+    const admins = expectStatus(await api("GET", "/admin/admins", { token: adminUser.idToken }), 200, "GET /admin/admins");
+    const meRow = admins.admins.find((a) => a.uid === adminUser.uid);
+    assert(meRow && meRow.role === "owner" && meRow.active === true, "platform owner role missing from admin list");
+    created.extraDocs.push(`platform_admins/${ownerB.uid}`);
+    const grant = expectStatus(
+      await api("POST", "/admin/admins", {
+        token: adminUser.idToken,
+        body: { email: ownerB.email, role: "admin", note: "Smoke admin grant" },
+      }),
+      200,
+      "grant platform admin"
+    );
+    assert(grant.uid === ownerB.uid && grant.role === "admin", "platform admin grant response is wrong");
+    expectStatus(await api("DELETE", `/admin/admins/${ownerB.uid}`, { token: adminUser.idToken }), 200, "revoke platform admin");
+  });
+  await pass("Platform owner unlocks are free and the wallet balance does not change", async () => {
+    await saRequest(
+      "PATCH",
+      `${FIRESTORE}/platform_admins/${ownerA.uid}`,
+      {
+        fields: {
+          uid: { stringValue: ownerA.uid },
+          email: { stringValue: ownerA.email },
+          note: { stringValue: `Smoke owner grant (${RUN_TAG})` },
+          role: { stringValue: "owner" },
+          active: { booleanValue: true },
+          createdAt: { stringValue: new Date().toISOString() },
+        },
+      },
+      "grant smoke platform owner"
+    );
+    created.extraDocs.push(`platform_admins/${ownerA.uid}`);
+    const me = expectStatus(await api("GET", "/me", { token: ownerA.idToken }), 200, "GET /me platform owner");
+    assert(me.isPlatformOwner === true && me.unlimitedCredits === true, "platform owner flags are missing from /me");
+    const gamma = {
+      fullName: `Smoke ${RUN_TAG} Gamma`,
+      email: `smoke.${RUN_TAG}.gamma@${EMAIL_DOMAIN}`,
+      phone: "+91 90000 12345",
+      linkedinUrl: `https://www.linkedin.com/in/smoke-${RUN_TAG}-gamma`,
+      title: "Sales Operations Lead",
+      company: `SmokeBase ${RUN_TAG}`,
+      domain: `smoke-${RUN_TAG}.example.com`,
+      industry: "Software",
+      city: "Hyderabad",
+      country: "India",
+      source: "smoke-test",
+      verificationStatus: "unverified",
+    };
+    const gammaId = prospectIdForEmail(gamma.email);
+    const imported = expectStatus(
+      await api("POST", "/import/execute", {
+        token: adminUser.idToken,
+        body: { type: "prospects", records: [gamma], confirm: true },
+      }),
+      200,
+      "import gamma prospect"
+    );
+    assert(imported.created === 1, `gamma import created ${imported.created} prospects`);
+    created.prospects.push(gammaId);
+    const before = expectStatus(await api("GET", "/credits", { token: ownerA.idToken }), 200, "GET /credits A before owner unlock");
+    const key = `smoke-${RUN_TAG}-owner-free-unlock`;
+    const res = await api("POST", `/prospects/${gammaId}/unlock`, {
+      token: ownerA.idToken,
+      key,
+      body: { idempotencyKey: key },
+    });
+    const unlocked = expectStatus(res, 200, "platform owner unlock");
+    assert(unlocked.alreadyUnlocked === false, "platform owner unlock was not a new unlock");
+    assert(unlocked.charged === 0, `platform owner unlock charged ${unlocked.charged} credits`);
+    assert(
+      unlocked.balance === before.wallet.balance,
+      `platform owner unlock changed the balance from ${before.wallet.balance} to ${unlocked.balance}`
+    );
+    assert(unlocked.contact?.email === gamma.email, "platform owner unlock did not return the contact");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1658,19 +1885,26 @@ async function cleanup() {
     } catch (err) {
       warn(`could not delete financial transactions for workspace ${org.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
-    if (!adminToken) {
-      warn(`No admin token; workspace "${org.name}" (${org.id}) was not purged.`);
-      continue;
+    if (adminToken) {
+      try {
+        const res = await api("POST", `/admin/orgs/${org.id}/purge`, {
+          token: adminToken,
+          body: { confirmName: org.name, confirmDelete: true },
+        });
+        if (res.status === 200) console.log(`  removed workspace "${org.name}"`);
+        else warn(`could not purge workspace "${org.name}" (${org.id}): HTTP ${res.status} ${res.data?.error?.code || ""}`);
+      } catch (err) {
+        warn(`could not purge workspace "${org.name}" (${org.id}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    } else {
+      warn(`No admin token; workspace "${org.name}" (${org.id}) was not purged through the API.`);
     }
+    // Remove every remaining subcollection (products, sequences, nested ticket messages, etc.).
     try {
-      const res = await api("POST", `/admin/orgs/${org.id}/purge`, {
-        token: adminToken,
-        body: { confirmName: org.name, confirmDelete: true },
-      });
-      if (res.status === 200) console.log(`  removed workspace "${org.name}"`);
-      else warn(`could not purge workspace "${org.name}" (${org.id}): HTTP ${res.status} ${res.data?.error?.code || ""}`);
+      await saDeleteTree(`orgs/${org.id}`);
+      await saRequest("DELETE", `${FIRESTORE}/orgs/${org.id}`, undefined, "delete org doc");
     } catch (err) {
-      warn(`could not purge workspace "${org.name}" (${org.id}): ${err instanceof Error ? err.message : String(err)}`);
+      warn(`could not fully remove workspace tree "${org.name}" (${org.id}): ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -1691,9 +1925,9 @@ async function cleanup() {
       await saDeleteDocs(await saQueryDocs("partner_tickets", "partnerId", p.id), "partner ticket");
       await saDeleteDocs(await saQueryDocs("lead_registry", "partnerId", p.id), "lead registry");
       await saDeleteDocs(await saQueryDocs("financial_transactions", "partnerId", p.id), "financial transaction");
-      for (const path of [`partners/${p.id}`, `partners/${p.id}/wallet/current`, `partners/${p.id}/private/payout`]) {
-        await saRequest("DELETE", `${FIRESTORE}/${path}`, undefined, "delete partner data");
-      }
+      await saDeleteTree(`partners/${p.id}`);
+      await saRequest("DELETE", `${FIRESTORE}/partners/${p.id}`, undefined, "delete partner data");
+      if (p.uid) await saRequest("DELETE", `${FIRESTORE}/partner_uids/${p.uid}`, undefined, "delete partner uid index");
       console.log(`  removed referral partner ${p.id}`);
     } catch (err) {
       warn(`could not remove referral partner ${p.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -1726,6 +1960,11 @@ async function cleanup() {
       console.log(`  removed user ${user.email}`);
     } catch (err) {
       warn(`could not delete test user ${user.email}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      await saRequest("DELETE", `${FIRESTORE}/users/${user.uid}`, undefined, "delete user doc");
+    } catch (err) {
+      // ignore
     }
   }
 

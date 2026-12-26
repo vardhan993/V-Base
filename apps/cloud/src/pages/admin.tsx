@@ -1190,7 +1190,7 @@ export function AdminPage() {
                       </div>
                       <div className="flex items-center gap-1">
                         <Select value={m.role} disabled={isOwner} onChange={(e) => void updateMember(selectedOrg.org.id, m.uid, { role: e.target.value })} className="w-auto text-xs">
-                          {["owner", "admin", "manager", "sales", "viewer"].map((role) => <option key={role} value={role}>{role}</option>)}
+                          {["admin", "manager", "sales", "viewer"].map((role) => <option key={role} value={role}>{role}</option>)}
                         </Select>
                         <Button size="sm" variant={m.status === "active" ? "destructive" : "outline"} disabled={isOwner} onClick={() => void updateMember(selectedOrg.org.id, m.uid, { status: m.status === "active" ? "suspended" : "active" })}>
                           {m.status === "active" ? "Suspend" : "Activate"}

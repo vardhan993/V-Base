@@ -361,7 +361,11 @@ app.patch("/admin/orgs/:id/members/:uid", async (c) => {
   const [orgDoc, memberDoc] = await Promise.all([getDoc(c.env, `orgs/${orgId}`), getDoc(c.env, `orgs/${orgId}/members/${uid}`)]);
   if (!orgDoc) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
   if (!memberDoc) throw new ApiError(404, "NOT_FOUND", "Workspace member not found.");
-  if (uid === String(orgDoc.data.ownerId || "")) {
+  const ownerId = String(orgDoc.data.ownerId || "");
+  if (body.role === "owner" && uid !== ownerId) {
+    throw new ApiError(400, "OWNER_TRANSFER_REQUIRED", "Use the workspace ownership transfer action to assign the owner role.");
+  }
+  if (uid === ownerId) {
     if ((body.role && body.role !== "owner") || (body.status && body.status !== "active")) {
       throw new ApiError(400, "OWNER_PROTECTED", "The workspace owner must keep the owner role and active status.");
     }
@@ -522,6 +526,13 @@ app.post("/admin/admins", async (c) => {
   if (rows.length === 0) throw new ApiError(404, "USER_NOT_FOUND", "That email must sign in to V-Base once before it can be made a platform administrator.");
   const uid = rows[0].id;
   const existing = await getDoc(c.env, `platform_admins/${uid}`);
+  if (existing?.data.active === true && existing.data.role === "owner" && body.role !== "owner") {
+    const list = await listCollection(c.env, "platform_admins", 100);
+    const owners = list.docs.filter((d) => d.data.active === true && d.data.role === "owner");
+    if (owners.length <= 1) {
+      throw new ApiError(400, "LAST_OWNER", "At least one platform owner must remain.");
+    }
+  }
   await commit(c.env, [
     updateWrite(c.env, `platform_admins/${uid}`, {
       uid,
