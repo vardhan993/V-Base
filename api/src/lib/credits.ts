@@ -174,7 +174,7 @@ export async function unlockProspect(
     throw new ApiError(404, "PROSPECT_NOT_FOUND", "This prospect is not available for unlocking.");
   }
   const prospect = projectPublicProspect(prospectId, pubDoc.data, config);
-  const cost = unlockCostFor(config, String(pubDoc.data.category || "default"));
+  const cost = caller.unlimitedCredits ? 0 : unlockCostFor(config, String(pubDoc.data.category || "default"));
   const partnerIdFromPub = String(pubDoc.data.contributorPartnerId || "");
   const initialPaths = [`prospect_private/${prospectId}`, `lead_attribution/${prospectId}`];
   if (partnerIdFromPub) initialPaths.push(`partners/${partnerIdFromPub}`);

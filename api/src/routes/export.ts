@@ -58,7 +58,7 @@ app.get("/export", async (c) => {
   const caller = await requireOrg(c);
   requirePermission(caller, "prospect.export");
   const config = await getConfig(c.env);
-  if (!caller.org.exportAllowed || config.modules.exports === false) {
+  if (!caller.unlimitedCredits && (!caller.org.exportAllowed || config.modules.exports === false)) {
     throw new ApiError(403, "EXPORT_NOT_ALLOWED", "Exports are not included in your current plan. Upgrade to enable exports.");
   }
   const url = new URL(c.req.url);
@@ -75,7 +75,7 @@ app.get("/export", async (c) => {
     }
     requirePermission(caller, "credits.view");
   }
-  await checkAndCountUsage(c.env, caller.org, "exports", config.exportLimitPerDay);
+  await checkAndCountUsage(c.env, caller.org, "exports", config.exportLimitPerDay, caller.unlimitedCredits);
 
   const manifest = {
     app: "V-Base",

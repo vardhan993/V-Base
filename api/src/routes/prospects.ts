@@ -106,7 +106,7 @@ app.get("/prospects", async (c) => {
   rateLimit(`search:${caller.uid}`, 60, 60_000);
   const config = await getConfig(c.env);
   const { where, sort, page, pageSize } = searchQuery(new URL(c.req.url).searchParams, config.maxPageSize || 50);
-  await checkAndCountUsage(c.env, caller.org, "searches", config.searchLimitPerDay);
+  await checkAndCountUsage(c.env, caller.org, "searches", config.searchLimitPerDay, caller.unlimitedCredits);
 
   const baseQuery: StructuredQuery = {
     from: [{ collectionId: "prospects" }],
@@ -261,7 +261,7 @@ app.post("/prospects/:id/unlock", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json().catch(() => ({}));
   const key = assertIdempotencyKey(c.req.header("Idempotency-Key") || (body as Record<string, string>)?.idempotencyKey);
-  await checkAndCountUsage(c.env, caller.org, "unlocks", config.unlockLimitPerDay);
+  await checkAndCountUsage(c.env, caller.org, "unlocks", config.unlockLimitPerDay, caller.unlimitedCredits);
   const outcome = await unlockProspect(c.env, caller, id, key);
   return c.json({
     ok: true,
@@ -280,7 +280,7 @@ app.post("/prospects/bulk-unlock", async (c) => {
   requirePermission(caller, "prospect.bulk");
   await requireModule(c.env, "prospects");
   const config = await getConfig(c.env);
-  if (config.modules.bulkUnlock === false || !caller.org.bulkUnlockAllowed) {
+  if (!caller.unlimitedCredits && (config.modules.bulkUnlock === false || !caller.org.bulkUnlockAllowed)) {
     throw new ApiError(403, "BULK_NOT_ALLOWED", "Bulk unlock is not included in your current plan.");
   }
   const body = z
@@ -294,7 +294,7 @@ app.post("/prospects/bulk-unlock", async (c) => {
   let balance = caller.org.creditBalance;
   for (const id of body.ids) {
     try {
-      if (caller.org.usage && caller.org.usage.unlocks >= config.unlockLimitPerDay) {
+      if (!caller.unlimitedCredits && caller.org.usage && caller.org.usage.unlocks >= config.unlockLimitPerDay) {
         throw new ApiError(429, "LIMIT_REACHED", "Daily unlock limit reached.");
       }
       const outcome = await unlockProspect(c.env, caller, id, `${body.idempotencyKey}:${id}`.slice(0, 128));
@@ -370,7 +370,7 @@ app.get("/unlocked/export", async (c) => {
   const caller = await requireOrg(c);
   requirePermission(caller, "prospect.export");
   const config = await getConfig(c.env);
-  if (!caller.org.exportAllowed || config.modules.exports === false) {
+  if (!caller.unlimitedCredits && (!caller.org.exportAllowed || config.modules.exports === false)) {
     throw new ApiError(403, "EXPORT_NOT_ALLOWED", "Exports are not included in your current plan.");
   }
   const list = await listCollection(c.env, `orgs/${caller.orgId}/unlocks`, 500);

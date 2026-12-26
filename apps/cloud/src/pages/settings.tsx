@@ -268,7 +268,7 @@ export function SettingsPage() {
               <div className="flex items-center gap-2 text-sm">
                 {me?.user.emailVerified ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Email verified</Badge> : <Badge tone="amber">Email not verified</Badge>}
                 <Badge>{me?.role === "owner" ? "Owner" : me?.role}</Badge>
-                {me?.isPlatformAdmin && <Badge tone="indigo">Platform administrator</Badge>}
+                {me?.isPlatformOwner ? <Badge tone="indigo">Platform owner</Badge> : me?.isPlatformAdmin && <Badge tone="indigo">Platform administrator</Badge>}
               </div>
               <Button loading={busy} disabled={!name.trim() || !canWrite} onClick={() => void saveProfile()}><Save className="h-4 w-4" /> Save profile</Button>
             </div>

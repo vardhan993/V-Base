@@ -173,7 +173,8 @@ export function AppLayout() {
   if (!me?.org) return <Outlet />;
   const balance = me.wallet?.balance ?? me.org.creditBalance ?? 0;
   const role = me.role || "viewer";
-  const lowBalance = balance < Math.max(10, (me.platform.unlockCost || 5) * 3);
+  const unlimitedCredits = Boolean(me.unlimitedCredits);
+  const lowBalance = !unlimitedCredits && balance < Math.max(10, (me.platform.unlockCost || 5) * 3);
   const activeAnnouncement = me.platform.announcements.find((a) => a.active && a.id !== dismissedAnnouncement);
 
   const renderNav = (items: NavItem[], title?: string) => (
@@ -228,11 +229,11 @@ export function AppLayout() {
         <div className={cn("rounded-xl p-3", lowBalance ? "bg-amber-50" : "bg-indigo-50/70")}>
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Credits</span>
-            {lowBalance && <Badge tone="amber">Low</Badge>}
+            {unlimitedCredits ? <Badge tone="indigo">Owner</Badge> : lowBalance && <Badge tone="amber">Low</Badge>}
           </div>
-          <p className="mt-1 text-xl font-black text-slate-900">{balance.toLocaleString()}</p>
+          <p className="mt-1 text-xl font-black text-slate-900">{unlimitedCredits ? "Unlimited" : balance.toLocaleString()}</p>
           <NavLink to="/app/credits" className={buttonClasses("primary", "sm", "mt-2 w-full")}>
-            <CreditCard className="h-3.5 w-3.5" /> Add credits
+            <CreditCard className="h-3.5 w-3.5" /> {unlimitedCredits ? "View plans" : "Add credits"}
           </NavLink>
         </div>
       </div>
@@ -267,7 +268,7 @@ export function AppLayout() {
           <div className="flex items-center gap-1.5 sm:gap-3">
             <NavLink to="/app/credits" className="hidden items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:border-indigo-300 sm:flex">
               <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-              {balance.toLocaleString()} credits
+              {unlimitedCredits ? "Unlimited credits" : `${balance.toLocaleString()} credits`}
             </NavLink>
             <NotificationsBell />
             <div className="relative">
@@ -284,6 +285,7 @@ export function AppLayout() {
                     <div className="border-b border-slate-100 px-3 py-2">
                       <p className="truncate text-sm font-semibold text-slate-900">{me.user.name}</p>
                       <p className="truncate text-xs text-slate-500">{me.user.email}</p>
+                      {me.isPlatformOwner && <Badge tone="indigo" className="mt-1">Platform owner</Badge>}
                       {!me.user.emailVerified && <Badge tone="amber" className="mt-1">Email not verified</Badge>}
                     </div>
                     {me.partner && (

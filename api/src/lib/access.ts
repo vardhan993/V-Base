@@ -46,7 +46,8 @@ export interface UsageKind {
   limit: number;
 }
 
-export async function checkAndCountUsage(env: Env, org: OrgDoc & { id: string }, kind: UsageKind["kind"], limit: number): Promise<void> {
+export async function checkAndCountUsage(env: Env, org: OrgDoc & { id: string }, kind: UsageKind["kind"], limit: number, unlimited = false): Promise<void> {
+  if (unlimited) return;
   const day = todayKey();
   const usage = org.usage && org.usage.day === day ? org.usage : { day, searches: 0, unlocks: 0, exports: 0 };
   if (usage[kind] >= limit) {

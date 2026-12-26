@@ -112,6 +112,9 @@ export interface MeResponse {
   member: { role: Role; status: string; joinedAt: string; supportAccess?: boolean } | null;
   role: Role | null;
   isPlatformAdmin: boolean;
+  isPlatformOwner: boolean;
+  platformRole: "owner" | "admin" | null;
+  unlimitedCredits: boolean;
   wallet: Wallet | null;
   pendingInvites: Array<{ orgName?: string; inviteId?: string; role?: string }>;
   partner: PartnerSummary | null;

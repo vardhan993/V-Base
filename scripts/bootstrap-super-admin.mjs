@@ -146,26 +146,27 @@ async function main() {
     scopes: SCOPES.firestore,
     allowStatuses: [404],
   });
-  if (existing.status === 200 && existing.data?.fields?.active?.booleanValue === true) {
-    console.log("\nAlready an active Super Admin. No change made.");
+  if (existing.status === 200 && existing.data?.fields?.active?.booleanValue === true && existing.data?.fields?.role?.stringValue === "owner") {
+    console.log("\nAlready an active platform owner. No change made.");
     console.log("Sign in to V-Base and refresh access (or reload the page) to see the Super Admin area.");
     return;
   }
 
   if (args.dryRun) {
-    console.log("\nDry run: would set platform_admins/{uid} with active: true. No write made.");
+    console.log("\nDry run: would set platform_admins/{uid} with active: true and role: owner. No write made.");
     return;
   }
 
   const now = new Date().toISOString();
   const payload = firestoreFields({
     active: true,
+    role: "owner",
     email: email || "",
     note: args.name || "Super Admin",
     createdAt: now,
     seededBy: "scripts/bootstrap-super-admin.mjs",
   });
-  const mask = ["active", "email", "note", "createdAt", "seededBy"].map((f) => `updateMask.fieldPaths=${f}`).join("&");
+  const mask = ["active", "role", "email", "note", "createdAt", "seededBy"].map((f) => `updateMask.fieldPaths=${f}`).join("&");
   await client.request("PATCH", `${firestoreBase}/platform_admins/${encodeURIComponent(uid)}?${mask}`, {
     scopes: SCOPES.firestore,
     body: payload,

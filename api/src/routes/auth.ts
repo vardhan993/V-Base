@@ -65,6 +65,9 @@ app.get("/me", async (c) => {
       : null,
     role: caller.role,
     isPlatformAdmin: caller.isPlatformAdmin,
+    isPlatformOwner: caller.isPlatformOwner,
+    platformRole: caller.platformRole,
+    unlimitedCredits: caller.unlimitedCredits,
     wallet,
     pendingInvites,
     partner: partnerProfile

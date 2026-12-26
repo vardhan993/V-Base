@@ -160,6 +160,9 @@ export interface Caller {
   member: MemberDoc | null;
   role: Role | null;
   isPlatformAdmin: boolean;
+  isPlatformOwner: boolean;
+  platformRole: "owner" | "admin" | null;
+  unlimitedCredits: boolean;
   supportAccess: boolean;
 }
 

@@ -71,7 +71,11 @@ export async function requireCaller(c: AppContext): Promise<Caller> {
   }
 
   const adminDoc = await getDoc(c.env, `platform_admins/${uid}`);
-  const isPlatformAdmin = Boolean(adminDoc && adminDoc.data.active === true);
+  const platformRole: "owner" | "admin" | null =
+    adminDoc && adminDoc.data.active === true ? (adminDoc.data.role === "owner" ? "owner" : "admin") : null;
+  const isPlatformAdmin = platformRole !== null;
+  const isPlatformOwner = platformRole === "owner";
+  const unlimitedCredits = isPlatformOwner;
 
   let orgId = user.orgId || null;
   let supportAccess = false;
@@ -131,6 +135,9 @@ export async function requireCaller(c: AppContext): Promise<Caller> {
     member,
     role,
     isPlatformAdmin,
+    isPlatformOwner,
+    platformRole,
+    unlimitedCredits,
     supportAccess,
   };
   c.set("caller", caller);

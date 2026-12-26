@@ -59,7 +59,11 @@ interface AdminOverview {
   stats: {
     orgs: number;
     orgsActive: number;
+    orgsSuspended: number;
     users: number;
+    platformAdmins: number;
+    partners: number;
+    transactions: number;
     searches: number;
     unlocks: number;
     creditsConsumed: number;
@@ -70,9 +74,19 @@ interface AdminOverview {
   };
   orgs: AdminOrg[];
   config: PublicConfig;
+  admins: Array<{ uid: string; email: string; role: string; active: boolean; note?: string; createdAt?: string }>;
   deletionRequests: Array<Record<string, unknown>>;
   creditRequests: Array<Record<string, unknown>>;
   recentAudit: Array<Record<string, unknown>>;
+  recentTransactions: Array<Record<string, unknown>>;
+}
+
+interface AdminHealth {
+  status: string;
+  checks: Array<{ name: string; status: string; detail: string; latencyMs?: number }>;
+  checkedAt: string;
+  checkedBy: string;
+  responseMs: number;
 }
 
 interface OrgDetail {
@@ -171,12 +185,26 @@ export function AdminPage() {
   const [ticketResolution, setTicketResolution] = useState("");
   const [ticketPriority, setTicketPriority] = useState("normal");
 
-  const [admins, setAdmins] = useState<Array<{ uid: string; email: string; active: boolean; note?: string; createdAt?: string }>>([]);
+  const [admins, setAdmins] = useState<Array<{ uid: string; email: string; role?: string; active: boolean; note?: string; createdAt?: string }>>([]);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminNote, setNewAdminNote] = useState("");
+  const [newAdminRole, setNewAdminRole] = useState<"admin" | "owner">("admin");
 
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
   const [userSearch, setUserSearch] = useState("");
+
+  const [health, setHealth] = useState<AdminHealth | null>(null);
+  const [transactions, setTransactions] = useState<Array<Record<string, unknown>>>([]);
+  const [txSearch, setTxSearch] = useState("");
+  const [txType, setTxType] = useState("");
+  const [txStatus, setTxStatus] = useState("");
+  const [selectedTx, setSelectedTx] = useState<Record<string, unknown> | null>(null);
+  const [txOpen, setTxOpen] = useState(false);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [orgDataCollection, setOrgDataCollection] = useState("contacts");
+  const [orgData, setOrgData] = useState<Array<Record<string, unknown>>>([]);
+  const [orgDataNext, setOrgDataNext] = useState<string | null>(null);
+  const [orgDataLoading, setOrgDataLoading] = useState(false);
 
   const [creditRequests, setCreditRequests] = useState<Array<Record<string, unknown>>>([]);
   const [payOpen, setPayOpen] = useState(false);
@@ -198,6 +226,7 @@ export function AdminPage() {
         setDeletionRequests(res.deletionRequests || []);
         const cfg = await api.get<{ config: AdminConfig }>("/admin/config");
         setConfig(cfg.config);
+        api.get<AdminHealth>("/admin/health").then(setHealth).catch(() => undefined);
         setError("");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load the admin center."))
@@ -220,7 +249,7 @@ export function AdminPage() {
   }, [tab, loadTickets]);
 
   const loadAdmins = useCallback(() => {
-    api.get<{ admins: Array<{ uid: string; email: string; active: boolean; note?: string; createdAt?: string }> }>("/admin/admins").then((r) => setAdmins(r.admins || [])).catch(() => undefined);
+    api.get<{ admins: Array<{ uid: string; email: string; role?: string; active: boolean; note?: string; createdAt?: string }> }>("/admin/admins").then((r) => setAdmins(r.admins || [])).catch(() => undefined);
   }, []);
 
   const loadUsers = useCallback(() => {
@@ -232,18 +261,50 @@ export function AdminPage() {
     api.get<{ logs: Array<Record<string, unknown>> }>("/admin/audit").then((r) => setAuditLogs(r.logs || [])).catch(() => undefined);
   }, []);
 
+  const loadTransactions = useCallback(() => {
+    const params = new URLSearchParams();
+    if (txSearch.trim()) params.set("q", txSearch.trim());
+    if (txType) params.set("type", txType);
+    if (txStatus) params.set("status", txStatus);
+    api
+      .get<{ transactions: Array<Record<string, unknown>> }>(`/admin/transactions${params.toString() ? `?${params.toString()}` : ""}`)
+      .then((r) => setTransactions(r.transactions || []))
+      .catch((e) => toast(e instanceof Error ? e.message : "Could not load transactions.", "error"));
+  }, [txSearch, txType, txStatus]);
+
   useEffect(() => {
     if (tab === "team") { loadAdmins(); loadUsers(); }
     if (tab === "audit") loadAnalytics();
     if (tab === "analytics") loadAnalytics();
+    if (tab === "transactions") loadTransactions();
+    if (tab === "health") api.get<AdminHealth>("/admin/health").then(setHealth).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, loadAdmins, loadUsers, loadAnalytics]);
+  }, [tab, loadAdmins, loadUsers, loadAnalytics, loadTransactions]);
+
+  const loadOrgData = async (orgId: string, collection: string, pageToken?: string) => {
+    setOrgDataLoading(true);
+    try {
+      const params = new URLSearchParams({ collection, pageSize: "50" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const res = await api.get<{ records: Array<Record<string, unknown>>; nextPageToken?: string | null }>(`/admin/orgs/${orgId}/data?${params.toString()}`);
+      setOrgData((prev) => (pageToken ? [...prev, ...(res.records || [])] : res.records || []));
+      setOrgDataNext(res.nextPageToken || null);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not load workspace data.", "error");
+    } finally {
+      setOrgDataLoading(false);
+    }
+  };
 
   const openOrg = async (orgId: string) => {
     try {
       const detail = await api.get<OrgDetail>(`/admin/orgs/${orgId}`);
       setSelectedOrg(detail);
       setOrgDetailOpen(true);
+      setOrgDataCollection("contacts");
+      setOrgData([]);
+      setOrgDataNext(null);
+      await loadOrgData(orgId, "contacts");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not load the organization.", "error");
     }
@@ -257,6 +318,16 @@ export function AdminPage() {
       if (orgDetailOpen) await openOrg(orgId);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Update failed.", "error");
+    }
+  };
+
+  const updateMember = async (orgId: string, uid: string, body: Record<string, unknown>) => {
+    try {
+      await api.patch(`/admin/orgs/${orgId}/members/${uid}`, body);
+      toast("Workspace member updated.", "success");
+      await openOrg(orgId);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Member update failed.", "error");
     }
   };
 
@@ -478,10 +549,11 @@ export function AdminPage() {
 
   const addAdmin = async () => {
     try {
-      await api.post("/admin/admins", { email: newAdminEmail.trim(), note: newAdminNote.trim() });
-      toast("Platform administrator granted.", "success");
+      await api.post("/admin/admins", { email: newAdminEmail.trim(), note: newAdminNote.trim(), role: newAdminRole });
+      toast(newAdminRole === "owner" ? "Platform owner granted." : "Platform administrator granted.", "success");
       setNewAdminEmail("");
       setNewAdminNote("");
+      setNewAdminRole("admin");
       loadAdmins();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not grant admin access.", "error");
@@ -525,12 +597,15 @@ export function AdminPage() {
 
   const stats = overview?.stats;
   const filteredOrgs = (overview?.orgs || []).filter((o) => !orgSearch || `${o.name} ${o.id} ${o.ownerEmail}`.toLowerCase().includes(orgSearch.toLowerCase()));
+  const filteredAuditLogs = auditLogs.filter((a) =>
+    !auditSearch.trim() || `${a.action || ""} ${a.actorEmail || ""} ${a.target || ""} ${JSON.stringify(a.meta || {})}`.toLowerCase().includes(auditSearch.trim().toLowerCase())
+  );
 
   return (
     <div>
       <PageHeader
-        title="Super Admin control center"
-        subtitle="Platform-wide customers, credits, configuration, support and audit. Access is server-enforced."
+        title={me?.isPlatformOwner ? "Platform owner control center" : "Super Admin control center"}
+        subtitle="Complete platform view: customers, data, credits, transactions, health, access, support and audit. Access is server-enforced."
         actions={
           <>
             <Link to="/admin/referrals" className={buttonClasses("primary")}><Users className="h-4 w-4" /> Referral & earnings center</Link>
@@ -547,6 +622,8 @@ export function AdminPage() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="health">App health</TabsTrigger>
+          <TabsTrigger value="transactions">Transactions</TabsTrigger>
           <TabsTrigger value="customers">Customers</TabsTrigger>
           <TabsTrigger value="credit-requests">Credit requests ({creditRequests.filter((r) => r.status === "pending").length})</TabsTrigger>
           <TabsTrigger value="tickets">Support tickets</TabsTrigger>
@@ -566,6 +643,10 @@ export function AdminPage() {
             <StatCard label="Credits issued" value={(stats?.creditsIssued ?? 0).toLocaleString()} hint="Starter, promotional, grants and verified purchases" icon={<Coins className="h-4 w-4" />} />
             <StatCard label="Verified payments recorded" value={formatMoney(stats?.revenueRecorded ?? 0, "INR")} hint="Only verified purchase entries. Manual grants are never counted as revenue." icon={<Shield className="h-4 w-4" />} />
             <StatCard label="Open support tickets" value={stats?.openTickets ?? 0} hint={`${stats?.tickets ?? 0} tickets in total`} icon={<LifeBuoy className="h-4 w-4" />} />
+            <StatCard label="Suspended organizations" value={stats?.orgsSuspended ?? 0} icon={<Building2 className="h-4 w-4" />} />
+            <StatCard label="Platform admins" value={stats?.platformAdmins ?? 0} icon={<Shield className="h-4 w-4" />} />
+            <StatCard label="Referral partners" value={stats?.partners ?? 0} icon={<Users className="h-4 w-4" />} />
+            <StatCard label="Financial transactions" value={(stats?.transactions ?? 0).toLocaleString()} icon={<Coins className="h-4 w-4" />} />
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <Card className="p-5">
@@ -582,6 +663,28 @@ export function AdminPage() {
               )}
             </Card>
             <Card className="p-5">
+              <h2 className="flex items-center justify-between gap-2 text-base font-bold text-slate-900">
+                <span>Application health</span>
+                <Badge tone={health?.status === "healthy" ? "green" : health?.status === "degraded" ? "amber" : "red"}>{health?.status || "checking"}</Badge>
+              </h2>
+              {health ? (
+                <ul className="mt-3 space-y-2 text-sm">
+                  {health.checks.map((check) => (
+                    <li key={check.name} className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                      <span>
+                        <span className="font-medium text-slate-800">{check.name}</span>
+                        <span className="mt-0.5 block text-xs text-slate-500">{check.detail}</span>
+                      </span>
+                      <Badge tone={check.status === "ok" ? "green" : check.status === "warn" ? "amber" : "red"}>{check.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-sm text-slate-400">Health checks are loading.</p>
+              )}
+              {health && <p className="mt-3 text-xs text-slate-400">Checked {formatDate(health.checkedAt, true)} · {health.responseMs} ms</p>}
+            </Card>
+            <Card className="p-5">
               <h2 className="text-base font-bold text-slate-900">Current configuration</h2>
               <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
                 <div><dt className="text-xs uppercase text-slate-400">Unlock cost</dt><dd className="font-bold">{config?.unlockCost} credits</dd></div>
@@ -593,7 +696,107 @@ export function AdminPage() {
               </dl>
               <p className="mt-3 text-xs text-slate-400">Change these values in Configuration. Modules: {Object.entries(config?.modules || {}).map(([k, v]) => `${k}:${v ? "on" : "off"}`).join(" · ")}</p>
             </Card>
+            <Card className="p-5">
+              <h2 className="text-base font-bold text-slate-900">Recent transactions</h2>
+              {overview?.recentTransactions.length === 0 ? <p className="mt-3 text-sm text-slate-400">No transactions recorded yet.</p> : (
+                <ul className="mt-3 divide-y divide-slate-100">
+                  {overview?.recentTransactions.slice(0, 8).map((t) => (
+                    <li key={String(t.id)} className="flex items-center justify-between gap-2 py-2 text-sm">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-slate-800">{String(t.type || "transaction")} · {String(t.reason || t.id)}</span>
+                        <span className="text-xs text-slate-400">{String(t.orgId || t.partnerId || t.userId || "platform")} · {formatDate(t.createdAt, true)}</span>
+                      </span>
+                      <span className="text-right text-xs font-semibold text-slate-700">{Number(t.creditsDeducted || 0) > 0 ? `-${Number(t.creditsDeducted || 0)} credits` : formatMoney(Number(t.amountPaise || 0) / 100, String(t.currency || "INR"))}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
           </div>
+        </TabsContent>
+
+        <TabsContent value="health">
+          <Card className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Application health</h2>
+                <p className="mt-1 text-xs text-slate-500">Live checks from the Worker API and its dependencies.</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => api.get<AdminHealth>("/admin/health").then(setHealth).catch(() => undefined)}><RefreshCw className="h-3.5 w-3.5" /> Refresh</Button>
+            </div>
+            {!health ? <p className="mt-4 text-sm text-slate-400">Loading health checks…</p> : (
+              <>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Badge tone={health.status === "healthy" ? "green" : health.status === "degraded" ? "amber" : "red"}>{health.status}</Badge>
+                  <span className="text-xs text-slate-500">Checked {formatDate(health.checkedAt, true)} · {health.responseMs} ms · by {health.checkedBy}</span>
+                </div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {health.checks.map((check) => (
+                    <div key={check.name} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-800">{check.name}</p>
+                        <Badge tone={check.status === "ok" ? "green" : check.status === "warn" ? "amber" : "red"}>{check.status}</Badge>
+                      </div>
+                      <p className="mt-2 text-sm text-slate-500">{check.detail}</p>
+                      {check.latencyMs !== undefined && <p className="mt-1 text-xs text-slate-400">{check.latencyMs} ms</p>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="transactions">
+          <Card className="mb-4 p-3">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div className="relative sm:col-span-2">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input value={txSearch} onChange={(e) => setTxSearch(e.target.value)} placeholder="Search transaction ID, workspace, user, partner or reason…" className="pl-9" />
+              </div>
+              <div className="flex gap-2">
+                <Select value={txType} onChange={(e) => setTxType(e.target.value)} className="w-auto">
+                  <option value="">All types</option>
+                  {["contact_unlock", "admin_grant", "admin_adjustment", "purchase", "refund", "reversal", "withdrawal_payment", "commission"].map((t) => <option key={t} value={t}>{t}</option>)}
+                </Select>
+                <Select value={txStatus} onChange={(e) => setTxStatus(e.target.value)} className="w-auto">
+                  <option value="">All statuses</option>
+                  {["completed", "pending", "approved", "paid", "reversed", "failed"].map((s) => <option key={s} value={s}>{s}</option>)}
+                </Select>
+                <Button variant="outline" size="sm" onClick={() => loadTransactions()}><RefreshCw className="h-3.5 w-3.5" /></Button>
+              </div>
+            </div>
+          </Card>
+          {transactions.length === 0 ? (
+            <EmptyState icon={<Coins className="h-5 w-5" />} title="No transactions match" body="Transactions appear here when credits, unlocks, purchases, reversals or withdrawals are recorded." />
+          ) : (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                    <tr><th className="px-4 py-3">Transaction</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Workspace</th><th className="px-4 py-3">Credits</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Created</th><th className="px-4 py-3 text-right">Actions</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {transactions.map((t) => (
+                      <tr key={String(t.id)}>
+                        <td className="px-4 py-3">
+                          <p className="font-mono text-xs font-semibold text-slate-800">{String(t.id || "")}</p>
+                          <p className="max-w-[260px] truncate text-xs text-slate-500">{String(t.reason || "")}</p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">{String(t.type || "")}</td>
+                        <td className="px-4 py-3"><Badge tone={statusTone(String(t.status || ""))}>{String(t.status || "")}</Badge></td>
+                        <td className="px-4 py-3 text-xs text-slate-500">{String(t.orgId || t.partnerId || t.userId || "platform")}</td>
+                        <td className="px-4 py-3 text-xs font-semibold">{Number(t.creditsDeducted || 0) > 0 ? `-${Number(t.creditsDeducted || 0)}` : `+${Number(t.creditsAdded || 0)}`}</td>
+                        <td className="px-4 py-3 text-xs">{formatMoney(Number(t.amountPaise || 0) / 100, String(t.currency || "INR"))}</td>
+                        <td className="px-4 py-3 text-xs text-slate-500">{formatDate(t.createdAt, true)}</td>
+                        <td className="px-4 py-3 text-right"><Button size="sm" variant="outline" onClick={() => { setSelectedTx(t); setTxOpen(true); }}>Details</Button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="customers">
@@ -858,18 +1061,30 @@ export function AdminPage() {
                 {admins.map((a) => (
                   <div key={a.uid} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
                     <div>
-                      <p className="font-medium text-slate-800">{a.email} {a.uid === me?.user.uid && <Badge tone="indigo">You</Badge>}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 font-medium text-slate-800">{a.email} {a.role === "owner" && <Badge tone="indigo">Owner</Badge>} {a.uid === me?.user.uid && <Badge tone="indigo">You</Badge>}</p>
                       <p className="text-xs text-slate-400">{a.active ? "Active" : "Revoked"} {a.note ? `· ${a.note}` : ""} · {formatDate(a.createdAt)}</p>
                     </div>
-                    {a.active && a.uid !== me?.user.uid && <Button size="sm" variant="outline" onClick={() => void revokeAdmin(a.uid)}>Revoke</Button>}
+                    {a.active && a.uid !== me?.user.uid && me?.isPlatformOwner && <Button size="sm" variant="outline" onClick={() => void revokeAdmin(a.uid)}>Revoke</Button>}
                   </div>
                 ))}
               </div>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                <Input value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="user@example.com" />
-                <Input value={newAdminNote} onChange={(e) => setNewAdminNote(e.target.value)} placeholder="Note (optional)" />
-              </div>
-              <Button size="sm" className="mt-2" disabled={!newAdminEmail.trim()} onClick={() => void addAdmin()}>Grant platform admin</Button>
+              {me?.isPlatformOwner ? (
+                <>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    <Input value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="user@example.com" />
+                    <Input value={newAdminNote} onChange={(e) => setNewAdminNote(e.target.value)} placeholder="Note (optional)" />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Select value={newAdminRole} onChange={(e) => setNewAdminRole(e.target.value as "admin" | "owner")} className="w-auto">
+                      <option value="admin">Platform admin</option>
+                      <option value="owner">Platform owner</option>
+                    </Select>
+                    <Button size="sm" disabled={!newAdminEmail.trim()} onClick={() => void addAdmin()}>Grant access</Button>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Only a platform owner can grant or revoke platform administrator access.</p>
+              )}
             </Card>
             <Card className="p-5">
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Users className="h-4 w-4 text-indigo-600" /> Users</h2>
@@ -881,7 +1096,7 @@ export function AdminPage() {
                 {users.map((u) => (
                   <div key={String(u.uid)} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-800">{String(u.email || "")} {u.isPlatformAdmin ? <Badge tone="indigo">Admin</Badge> : null}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 truncate font-medium text-slate-800">{String(u.email || "")} {u.isPlatformOwner ? <Badge tone="indigo">Owner</Badge> : u.isPlatformAdmin ? <Badge tone="indigo">Admin</Badge> : null}</p>
                       <p className="text-xs text-slate-400">{String(u.name || "")} · {String(u.status || "active")} · org {String(u.orgId || "none")}</p>
                     </div>
                     <Button size="sm" variant="outline" disabled={u.uid === me?.user.uid} onClick={() => void toggleUser(String(u.uid), String(u.status || "active"))}>{String(u.status) === "active" ? "Disable" : "Enable"}</Button>
@@ -917,12 +1132,16 @@ export function AdminPage() {
               </div>
             </Card>
             <Card className="p-5">
-              <h2 className="text-base font-bold text-slate-900">Platform audit log</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-slate-900">Platform audit log</h2>
+                <Input value={auditSearch} onChange={(e) => setAuditSearch(e.target.value)} placeholder="Search action, actor or target" className="w-auto" />
+              </div>
               <div className="mt-3 max-h-96 space-y-1.5 overflow-y-auto text-xs">
-                {auditLogs.length === 0 && <p className="text-sm text-slate-400">No entries yet.</p>}
-                {auditLogs.map((a) => (
+                {filteredAuditLogs.length === 0 && <p className="text-sm text-slate-400">No matching entries.</p>}
+                {filteredAuditLogs.map((a) => (
                   <div key={String(a.id)} className="rounded-lg bg-slate-50 px-3 py-2">
                     <span className="font-semibold text-slate-800">{String(a.action)}</span> · {String(a.actorEmail || "")} {a.target ? `→ ${String(a.target)}` : ""} · <span className="text-slate-400">{formatDate(a.createdAt, true)}</span>
+                    {Boolean(a.meta) && <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-[10px] text-slate-500">{String(JSON.stringify(a.meta))}</pre>}
                   </div>
                 ))}
               </div>
@@ -959,9 +1178,27 @@ export function AdminPage() {
               <Button size="sm" variant="destructive" onClick={() => { setPurgeName(""); setPurgeOpen(true); }}>Purge workspace</Button>
             </div>
             <div>
-              <p className="mb-1 font-bold text-slate-800">Members</p>
-              <div className="flex flex-wrap gap-1.5">
-                {selectedOrg.members.map((m) => <Badge key={m.uid}>{m.email} · {m.role} · {m.status}</Badge>)}
+              <p className="mb-1 font-bold text-slate-800">Members and access</p>
+              <div className="space-y-1.5">
+                {selectedOrg.members.map((m) => {
+                  const isOwner = m.uid === String(selectedOrg.org.ownerId || "");
+                  return (
+                    <div key={m.uid} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-800">{m.email} {isOwner && <Badge tone="indigo">Workspace owner</Badge>}</p>
+                        <p className="text-slate-400">{m.name || ""} · {m.status}</p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Select value={m.role} disabled={isOwner} onChange={(e) => void updateMember(selectedOrg.org.id, m.uid, { role: e.target.value })} className="w-auto text-xs">
+                          {["owner", "admin", "manager", "sales", "viewer"].map((role) => <option key={role} value={role}>{role}</option>)}
+                        </Select>
+                        <Button size="sm" variant={m.status === "active" ? "destructive" : "outline"} disabled={isOwner} onClick={() => void updateMember(selectedOrg.org.id, m.uid, { status: m.status === "active" ? "suspended" : "active" })}>
+                          {m.status === "active" ? "Suspend" : "Activate"}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -977,6 +1214,42 @@ export function AdminPage() {
                   </div>
                 ))}
               </div>
+            </div>
+            <div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-slate-800">Workspace data</p>
+                <div className="flex items-center gap-2">
+                  <Select
+                    value={orgDataCollection}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setOrgDataCollection(next);
+                      setOrgData([]);
+                      setOrgDataNext(null);
+                      void loadOrgData(selectedOrg.org.id, next);
+                    }}
+                    className="w-auto"
+                  >
+                    {["contacts", "companies", "leads", "opportunities", "tasks", "activities", "products", "quotes", "campaigns", "sequences", "unlocks"].map((c) => <option key={c} value={c}>{c}</option>)}
+                  </Select>
+                  <Button size="sm" variant="outline" disabled={orgDataLoading} onClick={() => void loadOrgData(selectedOrg.org.id, orgDataCollection)}>Refresh</Button>
+                </div>
+              </div>
+              <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-2">
+                {orgDataLoading && orgData.length === 0 && <p className="p-2 text-xs text-slate-400">Loading workspace data…</p>}
+                {!orgDataLoading && orgData.length === 0 && <p className="p-2 text-xs text-slate-400">No records in this collection.</p>}
+                {orgData.map((record, index) => (
+                  <details key={String(record.id || index)} className="rounded-lg bg-white px-3 py-2 text-xs">
+                    <summary className="cursor-pointer font-semibold text-slate-700">
+                      {String(record.fullName || record.name || record.title || record.email || record.prospectId || record.id || `Record ${index + 1}`)}
+                    </summary>
+                    <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-[10px] text-slate-500">{JSON.stringify(record, null, 2)}</pre>
+                  </details>
+                ))}
+              </div>
+              {orgDataNext && (
+                <Button size="sm" variant="outline" className="mt-2" disabled={orgDataLoading} onClick={() => void loadOrgData(selectedOrg.org.id, orgDataCollection, orgDataNext)}>Load more</Button>
+              )}
             </div>
           </div>
         )}
@@ -1112,6 +1385,28 @@ export function AdminPage() {
           <Field label="Amount received"><Input type="number" min={0} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></Field>
           <Alert tone="info">This records a verified purchase in the ledger, activates the requested plan for this workspace and counts the amount as recorded revenue.</Alert>
         </div>
+      </Modal>
+
+      {/* Transaction detail modal */}
+      <Modal
+        open={txOpen}
+        onOpenChange={setTxOpen}
+        title="Transaction details"
+        description={selectedTx ? String(selectedTx.id || "") : ""}
+        wide
+        footer={<Button variant="outline" onClick={() => setTxOpen(false)}>Close</Button>}
+      >
+        {selectedTx && (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg bg-slate-50 p-2"><p className="text-[11px] text-slate-400">Type</p><p className="font-bold">{String(selectedTx.type || "")}</p></div>
+              <div className="rounded-lg bg-slate-50 p-2"><p className="text-[11px] text-slate-400">Status</p><p className="font-bold">{String(selectedTx.status || "")}</p></div>
+              <div className="rounded-lg bg-slate-50 p-2"><p className="text-[11px] text-slate-400">Workspace</p><p className="truncate font-bold">{String(selectedTx.orgId || "platform")}</p></div>
+              <div className="rounded-lg bg-slate-50 p-2"><p className="text-[11px] text-slate-400">Created</p><p className="font-bold">{formatDate(selectedTx.createdAt, true)}</p></div>
+            </div>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(selectedTx, null, 2)}</pre>
+          </div>
+        )}
       </Modal>
 
       {/* Purge modal */}

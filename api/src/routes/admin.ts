@@ -17,6 +17,7 @@ import {
 } from "../lib/firebase";
 import { withId, idOf } from "../lib/firebase";
 import { requireCaller } from "../lib/auth";
+import { requirePlatformOwner } from "../lib/admin-auth";
 import { bumpStats, createNotification } from "../lib/access";
 import { DEFAULT_CONFIG, getConfig, mergeReferralConfig, type PlatformConfig } from "../lib/config";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
@@ -54,16 +55,20 @@ async function platformAudit(env: AppEnv["Bindings"], actor: { uid: string; emai
 
 app.get("/admin/overview", async (c) => {
   await requireAdmin(c);
-  const [statsDoc, config, orgsList, delDoc, reqList, auditList] = await Promise.all([
+  const [statsDoc, config, orgsList, delDoc, reqList, auditList, txList, adminsList] = await Promise.all([
     getDoc(c.env, "platform_stats/global"),
     getConfig(c.env),
     listCollection(c.env, "orgs", 100),
     listCollection(c.env, "data_deletion_requests", 50),
     listCollection(c.env, "credit_requests", 100),
     listCollection(c.env, "platform_audit", 20),
+    listCollection(c.env, "financial_transactions", 20, undefined, "createdAt desc"),
+    listCollection(c.env, "platform_admins", 100),
   ]);
   let users = 0;
   let openTickets = 0;
+  let partners = 0;
+  let transactions = 0;
   try {
     users = await runCount(c.env, { from: [{ collectionId: "users" }] });
     openTickets = await runCount(c.env, {
@@ -76,17 +81,27 @@ app.get("/admin/overview", async (c) => {
         },
       },
     });
+    partners = await runCount(c.env, { from: [{ collectionId: "partners" }] });
+    transactions = await runCount(c.env, { from: [{ collectionId: "financial_transactions" }] });
   } catch {
     // counts are best effort
   }
   const orgs = orgsList.docs.map((d) => (withId(d)));
   const activeOrgs = orgs.filter((o) => o.status === "active").length;
+  const admins = adminsList.docs
+    .map((d) => withId(d))
+    .filter((a) => a.active === true)
+    .map((a) => ({ ...a, role: a.role === "owner" ? "owner" : "admin" }));
   const stats = (statsDoc?.data as Record<string, number>) || {};
   return c.json({
     stats: {
       orgs: orgs.length,
       orgsActive: activeOrgs,
+      orgsSuspended: orgs.length - activeOrgs,
       users,
+      platformAdmins: admins.length,
+      partners,
+      transactions,
       searches: Number(stats.searches || 0),
       unlocks: Number(stats.unlocks || 0),
       creditsConsumed: Number(stats.creditsConsumed || 0),
@@ -97,9 +112,11 @@ app.get("/admin/overview", async (c) => {
     },
     orgs,
     config,
+    admins,
     deletionRequests: delDoc.docs.map((d) => (withId(d))),
     creditRequests: reqList.docs.map((d) => (withId(d))).filter((r) => r.status === "pending"),
     recentAudit: auditList.docs.map((d) => (withId(d))).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    recentTransactions: txList.docs.map((d) => (withId(d))).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
   });
 });
 
@@ -138,6 +155,106 @@ app.get("/admin/analytics", async (c) => {
       exportLimitPerDay: config.exportLimitPerDay,
     },
   });
+});
+
+// ---------------------------------------------------------------------------
+// App health, global transactions and owner data views
+// ---------------------------------------------------------------------------
+
+app.get("/admin/health", async (c) => {
+  const admin = await requireAdmin(c);
+  const started = Date.now();
+  const checks: Array<{ name: string; status: "ok" | "warn" | "error"; detail: string; latencyMs?: number }> = [];
+
+  try {
+    const t = Date.now();
+    const statsDoc = await getDoc(c.env, "platform_stats/global");
+    checks.push({
+      name: "Firestore",
+      status: "ok",
+      detail: statsDoc ? "Platform stats are reachable." : "Platform stats document does not exist yet.",
+      latencyMs: Date.now() - t,
+    });
+  } catch (err) {
+    checks.push({ name: "Firestore", status: "error", detail: err instanceof Error ? err.message : "Read failed." });
+  }
+
+  let config = null;
+  try {
+    config = await getConfig(c.env);
+    checks.push({ name: "Platform configuration", status: "ok", detail: `Loaded ${config.packages.length} packages and ${Object.keys(config.modules).length} modules.` });
+  } catch (err) {
+    checks.push({ name: "Platform configuration", status: "error", detail: err instanceof Error ? err.message : "Could not load configuration." });
+  }
+
+  checks.push({ name: "Worker API", status: "ok", detail: `Running in ${c.env.ENVIRONMENT || "development"} mode.` });
+  checks.push({
+    name: "Firebase Admin credentials",
+    status: c.env.FIREBASE_SERVICE_ACCOUNT ? "ok" : "error",
+    detail: c.env.FIREBASE_SERVICE_ACCOUNT ? "Service-account binding is present." : "Service-account binding is missing.",
+  });
+  checks.push({
+    name: "Maintenance mode",
+    status: config?.maintenance.enabled ? "warn" : "ok",
+    detail: config?.maintenance.enabled ? config.maintenance.message || "Maintenance mode is enabled." : "Disabled.",
+  });
+
+  const status = checks.some((x) => x.status === "error") ? "unhealthy" : checks.some((x) => x.status === "warn") ? "degraded" : "healthy";
+  return c.json({ status, checks, checkedAt: nowIso(), checkedBy: admin.email, responseMs: Date.now() - started });
+});
+
+app.get("/admin/transactions", async (c) => {
+  await requireAdmin(c);
+  const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") || 50)));
+  const pageToken = c.req.query("pageToken") || undefined;
+  const q = (c.req.query("q") || "").toLowerCase().trim();
+  const type = c.req.query("type") || "";
+  const status = c.req.query("status") || "";
+  const list = await listCollection(c.env, "financial_transactions", pageSize, pageToken, "createdAt desc");
+  let transactions = list.docs.map((d) => withId(d));
+  if (type) transactions = transactions.filter((t) => String(t.type || "") === type);
+  if (status) transactions = transactions.filter((t) => String(t.status || "") === status);
+  if (q) {
+    transactions = transactions.filter((t) =>
+      `${t.id || ""} ${t.orgId || ""} ${t.userId || ""} ${t.partnerId || ""} ${t.reason || ""} ${t.paymentReference || ""}`.toLowerCase().includes(q)
+    );
+  }
+  return c.json({ transactions, nextPageToken: list.nextPageToken || null });
+});
+
+app.get("/admin/transactions/:id", async (c) => {
+  await requireAdmin(c);
+  const doc = await getDoc(c.env, `financial_transactions/${c.req.param("id")}`);
+  if (!doc) throw new ApiError(404, "NOT_FOUND", "Transaction not found.");
+  return c.json({ transaction: withId(doc) });
+});
+
+const ADMIN_DATA_COLLECTIONS = new Set([
+  "contacts",
+  "companies",
+  "leads",
+  "opportunities",
+  "tasks",
+  "activities",
+  "products",
+  "quotes",
+  "campaigns",
+  "sequences",
+  "unlocks",
+]);
+
+app.get("/admin/orgs/:id/data", async (c) => {
+  await requireAdmin(c);
+  const orgId = c.req.param("id");
+  const collection = String(c.req.query("collection") || "contacts").trim();
+  if (!ADMIN_DATA_COLLECTIONS.has(collection)) {
+    throw new ApiError(400, "INVALID_COLLECTION", "Unknown workspace data collection.");
+  }
+  const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") || 50)));
+  const pageToken = c.req.query("pageToken") || undefined;
+  const list = await listCollection(c.env, `orgs/${orgId}/${collection}`, pageSize, pageToken);
+  const records = list.docs.map((d) => withId(d)).sort((a, b) => String(b.createdAt || b.unlockedAt || "").localeCompare(String(a.createdAt || a.unlockedAt || "")));
+  return c.json({ collection, records, nextPageToken: list.nextPageToken || null });
 });
 
 // ---------------------------------------------------------------------------
@@ -227,6 +344,33 @@ app.patch("/admin/orgs/:id", async (c) => {
       kind: body.status === "active" ? "success" : "warning",
     });
   }
+  return c.json({ ok: true });
+});
+
+app.patch("/admin/orgs/:id/members/:uid", async (c) => {
+  const admin = await requireAdmin(c);
+  const orgId = c.req.param("id");
+  const uid = c.req.param("uid");
+  const body = z
+    .object({
+      role: z.enum(["owner", "admin", "manager", "sales", "viewer"]).optional(),
+      status: z.enum(["active", "suspended"]).optional(),
+    })
+    .parse(await c.req.json().catch(() => ({})));
+  if (!body.role && !body.status) throw new ApiError(400, "NO_CHANGES", "Choose a role or status to update.");
+  const [orgDoc, memberDoc] = await Promise.all([getDoc(c.env, `orgs/${orgId}`), getDoc(c.env, `orgs/${orgId}/members/${uid}`)]);
+  if (!orgDoc) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
+  if (!memberDoc) throw new ApiError(404, "NOT_FOUND", "Workspace member not found.");
+  if (uid === String(orgDoc.data.ownerId || "")) {
+    if ((body.role && body.role !== "owner") || (body.status && body.status !== "active")) {
+      throw new ApiError(400, "OWNER_PROTECTED", "The workspace owner must keep the owner role and active status.");
+    }
+  }
+  const updates: Record<string, unknown> = { updatedAt: nowIso() };
+  if (body.role) updates.role = body.role;
+  if (body.status) updates.status = body.status;
+  await commit(c.env, [updateWrite(c.env, `orgs/${orgId}/members/${uid}`, updates)]);
+  await platformAudit(c.env, admin, "org.member_updated", orgId, { uid, ...updates });
   return c.json({ ok: true });
 });
 
@@ -329,7 +473,11 @@ app.get("/admin/users", async (c) => {
   users = users.slice(0, 80);
   const adminDocs = await getDocs(c.env, users.map((u) => `platform_admins/${u.uid}`));
   return c.json({
-    users: users.map((u, i) => ({ ...u, isPlatformAdmin: Boolean(adminDocs[i]?.data.active) })),
+    users: users.map((u, i) => {
+      const active = Boolean(adminDocs[i]?.data.active);
+      const role = active ? (adminDocs[i]?.data.role === "owner" ? "owner" : "admin") : null;
+      return { ...u, isPlatformAdmin: active, isPlatformOwner: role === "owner", platformRole: role };
+    }),
   });
 });
 
@@ -348,12 +496,16 @@ app.patch("/admin/users/:uid", async (c) => {
 app.get("/admin/admins", async (c) => {
   await requireAdmin(c);
   const list = await listCollection(c.env, "platform_admins", 100);
-  return c.json({ admins: list.docs.map((d) => (Object.assign(withId(d), { uid: idOf(d) }))) });
+  return c.json({
+    admins: list.docs.map((d) => (Object.assign(withId(d), { uid: idOf(d), role: d.data.role === "owner" ? "owner" : "admin" }))),
+  });
 });
 
 app.post("/admin/admins", async (c) => {
-  const admin = await requireAdmin(c);
-  const body = z.object({ email: z.string().email(), note: z.string().max(200).optional().default("") }).parse(await c.req.json().catch(() => ({})));
+  const admin = await requirePlatformOwner(c);
+  const body = z
+    .object({ email: z.string().email(), note: z.string().max(200).optional().default(""), role: z.enum(["admin", "owner"]).optional().default("admin") })
+    .parse(await c.req.json().catch(() => ({})));
   const email = body.email.toLowerCase();
   let rows = await runQuery<Record<string, unknown>>(c.env, {
     from: [{ collectionId: "users" }],
@@ -369,19 +521,35 @@ app.post("/admin/admins", async (c) => {
   }
   if (rows.length === 0) throw new ApiError(404, "USER_NOT_FOUND", "That email must sign in to V-Base once before it can be made a platform administrator.");
   const uid = rows[0].id;
+  const existing = await getDoc(c.env, `platform_admins/${uid}`);
   await commit(c.env, [
-    updateWrite(c.env, `platform_admins/${uid}`, { uid, email, note: body.note, active: true, createdAt: nowIso(), createdBy: admin.uid }),
+    updateWrite(c.env, `platform_admins/${uid}`, {
+      uid,
+      email,
+      note: body.note,
+      role: body.role,
+      active: true,
+      createdAt: existing?.data.createdAt || nowIso(),
+      updatedAt: nowIso(),
+      createdBy: admin.uid,
+    }),
   ]);
-  await platformAudit(c.env, admin, "admin.granted", uid, { email, note: body.note });
-  return c.json({ ok: true, uid });
+  await platformAudit(c.env, admin, "admin.granted", uid, { email, note: body.note, role: body.role });
+  return c.json({ ok: true, uid, role: body.role });
 });
 
 app.delete("/admin/admins/:uid", async (c) => {
-  const admin = await requireAdmin(c);
+  const admin = await requirePlatformOwner(c);
   const uid = c.req.param("uid");
   if (uid === admin.uid) throw new ApiError(400, "INVALID_ACTION", "You cannot remove your own administrator access.");
   const list = await listCollection(c.env, "platform_admins", 100);
+  const target = list.docs.find((d) => idOf(d) === uid);
+  if (!target) throw new ApiError(404, "NOT_FOUND", "Platform administrator not found.");
   const active = list.docs.filter((d) => d.data.active === true);
+  const activeOwners = active.filter((d) => d.data.role === "owner");
+  if (target.data.active === true && target.data.role === "owner" && activeOwners.length <= 1) {
+    throw new ApiError(400, "LAST_OWNER", "At least one platform owner must remain.");
+  }
   if (active.length <= 1) throw new ApiError(400, "LAST_ADMIN", "At least one platform administrator must remain.");
   await commit(c.env, [updateWrite(c.env, `platform_admins/${uid}`, { active: false, revokedAt: nowIso(), revokedBy: admin.uid })]);
   await platformAudit(c.env, admin, "admin.revoked", uid);
