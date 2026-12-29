@@ -26,6 +26,7 @@ import type { PublicConfig } from "@/lib/types";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import type { I18nKey } from "@/lib/i18n";
 import { BitsLogo } from "@/components/layout";
 import { LanguageSwitcher, ThemeToggle } from "@/components/ui";
 
@@ -47,62 +48,26 @@ const VBASE = [
   "Contributor earnings from verified leads.",
 ];
 
-const FEATURES = [
-  {
-    icon: <Search className="h-5 w-5" />,
-    title: "AI-assisted prospect discovery",
-    body: "Search by role, company, domain, industry, location, seniority and more. Rule-based relevance sorts the best matches first.",
-  },
-  {
-    icon: <Unlock className="h-5 w-5" />,
-    title: "Field-by-field contact unlock",
-    body: "Preview masked profiles first. Unlock only the email, phone, LinkedIn or contact name you need. Prices are set by the platform.",
-  },
-  {
-    icon: <Mail className="h-5 w-5" />,
-    title: "Protected contact previews",
-    body: "Contact details stay masked on the server. Details are released only after a successful, server-authorized unlock.",
-  },
-  {
-    icon: <Kanban className="h-5 w-5" />,
-    title: "Complete CRM & pipeline",
-    body: "Manage contacts, companies, leads, opportunities, tasks and activities. Drag deals through stages and never miss a follow-up.",
-  },
-  {
-    icon: <Users className="h-5 w-5" />,
-    title: "Team workspace",
-    body: "Invite team members with role-based permissions. Share one credit wallet with per-member usage tracking and audit logs.",
-  },
-  {
-    icon: <Sparkles className="h-5 w-5" />,
-    title: "Practical AI assistance",
-    body: "Rule-based lead scoring, duplicate detection, data-quality checks, follow-up suggestions and CRM activity summaries. No fake AI outputs.",
-  },
-  {
-    icon: <Layers className="h-5 w-5" />,
-    title: "Contributor programme",
-    body: "Verified partners submit business leads and earn commission only when a contributed field is unlocked. Transparent tracking.",
-  },
-  {
-    icon: <Database className="h-5 w-5" />,
-    title: "Import, export & archive",
-    body: "Import CSV and Excel data, detect duplicates, export authorized records, and archive or restore CRM records safely.",
-  },
-  {
-    icon: <BarChart3 className="h-5 w-5" />,
-    title: "Real dashboards",
-    body: "Every dashboard shows real database data: wallet usage, unlock history, pipeline value, team activity and platform insights.",
-  },
+const FEATURES: Array<{ icon: any; titleKey: I18nKey; bodyKey: I18nKey }> = [
+  { icon: <Search className="h-5 w-5" />, titleKey: "landing.feature1Title", bodyKey: "landing.feature1Body" },
+  { icon: <Unlock className="h-5 w-5" />, titleKey: "landing.feature2Title", bodyKey: "landing.feature2Body" },
+  { icon: <Mail className="h-5 w-5" />, titleKey: "landing.feature3Title", bodyKey: "landing.feature3Body" },
+  { icon: <Kanban className="h-5 w-5" />, titleKey: "landing.feature4Title", bodyKey: "landing.feature4Body" },
+  { icon: <Users className="h-5 w-5" />, titleKey: "landing.feature5Title", bodyKey: "landing.feature5Body" },
+  { icon: <Sparkles className="h-5 w-5" />, titleKey: "landing.feature6Title", bodyKey: "landing.feature6Body" },
+  { icon: <Layers className="h-5 w-5" />, titleKey: "landing.feature7Title", bodyKey: "landing.feature7Body" },
+  { icon: <Database className="h-5 w-5" />, titleKey: "landing.feature8Title", bodyKey: "landing.feature8Body" },
+  { icon: <BarChart3 className="h-5 w-5" />, titleKey: "landing.feature9Title", bodyKey: "landing.feature9Body" },
 ];
 
-const FAQS = [
-  ["How do credits work?", "Each workspace has a credit wallet. Every contact field has its own credit price set by the platform administrator. You select the fields you need, see the total before confirming, and only those fields are charged."],
-  ["Why do I see masked information first?", "Protected contact details are masked on the server before they reach your browser. This lets you evaluate fit from role, company, industry and location before paying to reveal details you do not need."],
-  ["Is there a Free plan?", "Yes. New workspaces start on the Free plan with a monthly credit allowance, limited previews, basic CRM and limited team seats. Paid plans add more credits, seats, exports, bulk unlock and support."],
-  ["How do contributors earn?", "When a customer unlocks a contributed contact field, the configured partner commission is calculated on that field transaction only. Submitting, approving, listing or searching a lead never generates earnings."],
-  ["Is my data isolated from other customers?", "Yes. Every record belongs to one workspace. The API checks your identity, membership and role for every read, write, export and search, and direct browser access to the database is denied."],
-  ["How do I buy a paid plan?", "Choose a plan on the pricing page and submit a credit request from your workspace. V-Base currently allocates credits manually after an administrator verifies your payment. No online payment is taken automatically."],
-  ["Does V-Base use paid AI services?", "No. AI-style features currently use transparent rule-based logic on your own workspace data. Expensive external AI services stay disabled until credentials and cost approval are provided."],
+const FAQS: Array<{ qKey: I18nKey; aKey: I18nKey }> = [
+  { qKey: "landing.faq1Q", aKey: "landing.faq1A" },
+  { qKey: "landing.faq2Q", aKey: "landing.faq2A" },
+  { qKey: "landing.faq3Q", aKey: "landing.faq3A" },
+  { qKey: "landing.faq4Q", aKey: "landing.faq4A" },
+  { qKey: "landing.faq5Q", aKey: "landing.faq5A" },
+  { qKey: "landing.faq6Q", aKey: "landing.faq6A" },
+  { qKey: "landing.faq7Q", aKey: "landing.faq7A" },
 ];
 
 function Nav({ signedIn, companyName }: { signedIn: boolean; companyName: string }) {
@@ -410,26 +375,26 @@ export function LandingPage() {
       {/* Features */}
       <section id="features" className="px-4 py-20 sm:px-6">
         <SectionHeading
-          eyebrow="Features"
-          title="Everything you need to discover, unlock and convert"
-          body="Built for recruiters, lead-generation agencies, sales teams, consultants and founders. One platform, clear pricing, real data."
+          eyebrow={t("landing.featuresEyebrow")}
+          title={t("landing.featuresTitle")}
+          body={t("landing.featuresBody")}
         />
         <div className="mx-auto mt-12 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((f) => (
-            <div key={f.title} className="glass-panel premium-card rounded-2xl p-6">
+            <div key={f.titleKey} className="glass-panel premium-card rounded-2xl p-6">
               <span className="ai-pill flex h-10 w-10 items-center justify-center rounded-xl text-indigo-500">{f.icon}</span>
-              <h3 className="mt-4 text-base font-bold text-slate-900">{f.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-500">{f.body}</p>
+              <h3 className="mt-4 text-base font-bold text-slate-900">{t(f.titleKey)}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-500">{t(f.bodyKey)}</p>
             </div>
           ))}
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 via-blue-500 to-violet-600 p-6 text-white shadow-2xl shadow-blue-600/25">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15"><ShieldCheck className="h-5 w-5" /></span>
-            <h3 className="mt-4 text-base font-bold">Security and privacy</h3>
+            <h3 className="mt-4 text-base font-bold">{t("landing.securityTitle")}</h3>
             <p className="mt-2 text-sm leading-relaxed text-blue-100">
-              Firebase Authentication, verified tokens, server-side authorization, strict workspace isolation and database rules that deny direct browser access.
+              {t("landing.securityBody")}
             </p>
             <Link to={signedIn ? "/app" : "/signup"} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-white underline">
-              Open your workspace <ArrowRight className="h-4 w-4" />
+              {t("landing.openWorkspace")} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>
@@ -463,15 +428,15 @@ export function LandingPage() {
 
       {/* FAQ */}
       <section id="faq" className="px-4 py-20 sm:px-6">
-        <SectionHeading eyebrow="Frequently asked questions" title="Answers before you start" />
+        <SectionHeading eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
         <div className="mx-auto mt-10 max-w-3xl space-y-3">
-          {FAQS.map(([q, a]) => (
-            <details key={q} className="glass-panel group rounded-2xl p-4">
+          {FAQS.map((f) => (
+            <details key={f.qKey} className="glass-panel group rounded-2xl p-4">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-slate-800">
-                {q}
+                {t(f.qKey)}
                 <span className="text-slate-400 transition-transform group-open:rotate-45">+</span>
               </summary>
-              <p className="mt-3 text-sm leading-relaxed text-slate-500">{a}</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-500">{t(f.aKey)}</p>
             </details>
           ))}
         </div>
