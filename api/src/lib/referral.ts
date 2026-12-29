@@ -577,6 +577,91 @@ export function formatPaise(paise: number): string {
   return `${sign}${whole}.${String(frac).padStart(2, "0")}`;
 }
 
+// ---------------------------------------------------------------------------
+// Customer acquisition (referral purchase) helpers
+// ---------------------------------------------------------------------------
+
+export function isSelfReferral(
+  partner: Pick<PartnerDoc, "uid" | "email">,
+  callerUid: string,
+  callerEmail: string
+): boolean {
+  if (partner.uid && callerUid && partner.uid === callerUid) return true;
+  if (partner.email && callerEmail && partner.email.toLowerCase() === callerEmail.toLowerCase()) return true;
+  return false;
+}
+
+export function customerReferralRateBps(config: ReferralConfig, purchaseType = "credit"): number {
+  const type = String(purchaseType || "credit").trim().toLowerCase();
+  const rates = (config.customerReferralRatesByType || {}) as Record<string, number>;
+  if (typeof rates[type] === "number") return clampBps(rates[type]);
+  if (typeof rates[purchaseType] === "number") return clampBps(rates[purchaseType]);
+  return clampBps(Number(config.customerReferralRateBps ?? 0));
+}
+
+export function isWithinCustomerReferralEligibility(
+  attributedAt: string | undefined | null,
+  eligibilityDays: number,
+  now = nowIso()
+): boolean {
+  if (!attributedAt) return false;
+  const start = Date.parse(String(attributedAt));
+  if (!Number.isFinite(start)) return false;
+  const days = Math.max(0, Math.round(Number(eligibilityDays) || 0));
+  const end = start + days * 86400_000;
+  const current = Date.parse(now);
+  if (!Number.isFinite(current)) return false;
+  return current <= end;
+}
+
+export function isRecurringPurchaseType(purchaseType: string): boolean {
+  const t = String(purchaseType || "").trim().toLowerCase();
+  return t.includes("renewal") || t.includes("subscription");
+}
+
+export function isWithinRecurringDuration(
+  attributedAt: string | undefined | null,
+  durationMonths: number,
+  now = nowIso()
+): boolean {
+  if (!attributedAt) return false;
+  const start = Date.parse(String(attributedAt));
+  if (!Number.isFinite(start)) return false;
+  const months = Math.max(0, Math.round(Number(durationMonths) || 0));
+  const end = start + months * 30 * 86400_000;
+  const current = Date.parse(now);
+  if (!Number.isFinite(current)) return false;
+  return current <= end;
+}
+
+export function customerReferralRecurringAllowed(
+  config: ReferralConfig,
+  attributedAt: string | undefined | null,
+  renewalCount: number,
+  purchaseType: string,
+  now = nowIso()
+): boolean {
+  if (!isRecurringPurchaseType(purchaseType)) return true;
+  if (!config.customerReferralRecurringEnabled) return false;
+  if (!isWithinCustomerReferralEligibility(attributedAt, config.customerReferralEligibilityDays, now)) return false;
+  if (!isWithinRecurringDuration(attributedAt, config.customerReferralRecurringDurationMonths, now)) return false;
+  const cap = Math.max(0, Math.round(Number(config.customerReferralMaxRenewals) || 0));
+  if (renewalCount >= cap) return false;
+  return true;
+}
+
+export function calcPurchaseCommissionUnits(
+  amountPaise: number,
+  rateBps: number,
+  creditToInrPaise: number
+): number {
+  const amount = Math.max(0, Math.round(Number(amountPaise) || 0));
+  const rate = clampBps(rateBps);
+  const commissionPaise = Math.floor((amount * rate) / 10_000);
+  const units = Math.floor((commissionPaise * UNITS_PER_CREDIT) / Math.max(1, Math.round(Number(creditToInrPaise) || 1)));
+  return Math.max(0, units);
+}
+
 void mergeReferralConfig;
 void updateWrite;
 void docName;

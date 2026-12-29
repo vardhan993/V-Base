@@ -84,6 +84,7 @@ export interface UserDoc {
   name: string;
   orgId: string | null;
   partnerId?: string | null;
+  referredByPartnerId?: string | null;
   status: "active" | "disabled";
   onboarding?: {
     companyName?: string;

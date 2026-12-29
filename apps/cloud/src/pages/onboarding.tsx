@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { Alert, Button, Field, Input, Select, Textarea, PageLoader } from "@/components/ui";
 import { BitsLogo } from "@/components/layout";
@@ -20,6 +20,7 @@ const STEPS = [
 export function OnboardingPage() {
   const { me, loading, refreshMe, firebaseUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [form, setForm] = useState({
     name: "",
     companyName: "",
@@ -27,6 +28,7 @@ export function OnboardingPage() {
     businessType: "",
     intendedUsage: "",
     teamSize: "",
+    referralCode: searchParams.get("ref") || "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,6 +48,7 @@ export function OnboardingPage() {
       businessType: pending.businessType || me.user.onboarding?.businessType || "",
       intendedUsage: pending.intendedUsage || me.user.onboarding?.intendedUsage || "",
       teamSize: pending.teamSize || me.user.onboarding?.teamSize || "",
+      referralCode: (pending as { referralCode?: string }).referralCode || searchParams.get("ref") || "",
     });
   }, [me]);
 
@@ -68,6 +71,7 @@ export function OnboardingPage() {
         businessType: form.businessType,
         intendedUsage: form.intendedUsage,
         teamSize: form.teamSize,
+        referralCode: form.referralCode.trim(),
       });
       localStorage.removeItem("vbase:onboarding");
       localStorage.removeItem("vbase:onboarding-done");
@@ -129,6 +133,9 @@ export function OnboardingPage() {
                 </Field>
                 <Field label="Intended usage">
                   <Textarea rows={1} value={form.intendedUsage} onChange={set("intendedUsage")} placeholder="Prospecting, recruiting…" />
+                </Field>
+                <Field label="Referral code (optional)">
+                  <Input value={form.referralCode} onChange={set("referralCode")} placeholder="VP-XXXXXX" />
                 </Field>
               </div>
               <Button type="submit" size="lg" loading={busy} className="w-full">

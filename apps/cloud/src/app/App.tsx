@@ -101,6 +101,7 @@ export function App() {
         <Route path="/help" element={<HelpPage />} />
         <Route path="/login" element={<ConfiguredOnly><LoginPage /></ConfiguredOnly>} />
         <Route path="/signup" element={<ConfiguredOnly><SignupPage /></ConfiguredOnly>} />
+        <Route path="/register" element={<ConfiguredOnly><SignupPage /></ConfiguredOnly>} />
         <Route path="/forgot-password" element={<ConfiguredOnly><ForgotPasswordPage /></ConfiguredOnly>} />
         <Route path="/verify-email" element={<ConfiguredOnly><VerifyEmailPage /></ConfiguredOnly>} />
         <Route path="/invite/:orgId/:inviteId" element={<ConfiguredOnly><InvitePage /></ConfiguredOnly>} />

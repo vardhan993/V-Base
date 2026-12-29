@@ -213,6 +213,10 @@ export function AdminReferralPage() {
   const [withdrawalModalOpen, setWithdrawalModalOpen] = useState(false);
 
   const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
+  const [customerRows, setCustomerRows] = useState<Array<Record<string, unknown>>>([]);
+  const [customerSummary, setCustomerSummary] = useState<Record<string, unknown> | null>(null);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerStatus, setCustomerStatus] = useState("");
 
   const [tickets, setTickets] = useState<Array<Record<string, unknown>>>([]);
   const [ticketDetail, setTicketDetail] = useState<{ ticket: Record<string, unknown>; messages: Array<Record<string, unknown>> } | null>(null);
@@ -296,6 +300,22 @@ export function AdminReferralPage() {
     }
   }, []);
 
+  const loadCustomers = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (customerSearch.trim()) params.set("q", customerSearch.trim());
+      if (customerStatus) params.set("status", customerStatus);
+      const [rows, summary] = await Promise.all([
+        api.get<{ customers: Array<Record<string, unknown>> }>(`/admin/referrals/customers${params.toString() ? `?${params.toString()}` : ""}`),
+        api.get<Record<string, unknown>>("/admin/referrals/customer-summary"),
+      ]);
+      setCustomerRows(rows.customers || []);
+      setCustomerSummary(summary);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not load referred customers.", "error");
+    }
+  }, [customerSearch, customerStatus]);
+
   const loadTickets = useCallback(async () => {
     try {
       const res = await api.get<{ tickets: Array<Record<string, unknown>> }>("/admin/partner-tickets");
@@ -315,8 +335,9 @@ export function AdminReferralPage() {
     if (tab === "commissions") void loadCommissions();
     if (tab === "withdrawals") void loadWithdrawals();
     if (tab === "analytics") void loadAnalytics();
+    if (tab === "customers") void loadCustomers();
     if (tab === "tickets") void loadTickets();
-  }, [tab, loadPartners, loadLeads, loadCommissions, loadWithdrawals, loadAnalytics, loadTickets]);
+  }, [tab, loadPartners, loadLeads, loadCommissions, loadWithdrawals, loadAnalytics, loadCustomers, loadTickets]);
 
   const refreshAll = async () => {
     await loadOverview();
@@ -325,6 +346,7 @@ export function AdminReferralPage() {
     if (tab === "commissions") await loadCommissions();
     if (tab === "withdrawals") await loadWithdrawals();
     if (tab === "analytics") await loadAnalytics();
+    if (tab === "customers") await loadCustomers();
     if (tab === "tickets") await loadTickets();
   };
 
@@ -565,6 +587,26 @@ export function AdminReferralPage() {
     }
   };
 
+  const correctAttribution = async (orgId: string, currentPartnerId: string) => {
+    const partnerId = window.prompt("New partner ID (leave blank to remove attribution):", currentPartnerId || "");
+    if (partnerId === null) return;
+    const reason = window.prompt("Reason for attribution correction:");
+    if (!reason || reason.trim().length < 3) {
+      toast("A reason with at least 3 characters is required.", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.patch(`/admin/referrals/attribution/${orgId}`, { partnerId: partnerId.trim() || null, reason: reason.trim() });
+      toast("Attribution corrected with audit entry.", "success");
+      await loadCustomers();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not correct attribution.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openTicket = async (id: string) => {
     try {
       const res = await api.get<{ ticket: Record<string, unknown>; messages: Array<Record<string, unknown>> }>(`/admin/partner-tickets/${id}`);
@@ -706,6 +748,7 @@ export function AdminReferralPage() {
             <TabsTrigger value="commissions">Commissions</TabsTrigger>
             <TabsTrigger value="withdrawals">Withdrawals</TabsTrigger>
             <TabsTrigger value="analytics">Analytics & reports</TabsTrigger>
+            <TabsTrigger value="customers">Referred customers</TabsTrigger>
             <TabsTrigger value="config">Commission & tiers</TabsTrigger>
             <TabsTrigger value="tickets">Support tickets</TabsTrigger>
           </TabsList>
@@ -1223,6 +1266,81 @@ export function AdminReferralPage() {
               <Alert tone="info" className="mt-4">
                 Reversal rule: when an unlock is refunded or reversed, its contributor commission is reversed from pending or available approved earnings. If the commission is already reserved in a withdrawal or paid, the reversal is blocked until the withdrawal is resolved, so balances never go negative.
               </Alert>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="customers">
+            <Card className="p-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Referred customers</h2>
+                  <p className="mt-1 text-xs text-slate-500">Customer-referral attribution, recurring status and commission totals. Attribution corrections are audited.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Input value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} className="w-52" placeholder="Search customers…" />
+                  <Select value={customerStatus} onChange={(e) => setCustomerStatus(e.target.value)} className="w-44">
+                    <option value="">All statuses</option>
+                    <option value="registered">Registered</option>
+                    <option value="free">Free plan</option>
+                    <option value="paid">Paid</option>
+                    <option value="active_subscription">Active subscription</option>
+                    <option value="expired">Expired</option>
+                    <option value="cancelled">Cancelled</option>
+                  </Select>
+                  <Button size="sm" variant="outline" onClick={() => void loadCustomers()}>Apply</Button>
+                </div>
+              </div>
+              {customerSummary && (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <StatCard label="Referred customers" value={Number(customerSummary.referredCustomers || 0)} hint={`${Number(customerSummary.paidCustomers || 0)} paid`} />
+                  <StatCard label="Active subscriptions" value={Number(customerSummary.activeSubscriptions || 0)} hint={`${Number(customerSummary.expiredSubscriptions || 0)} expired · ${Number(customerSummary.cancelledSubscriptions || 0)} cancelled`} />
+                  <StatCard label="Total renewals" value={Number(customerSummary.totalRenewals || 0)} hint="Recurring commissions" />
+                  <StatCard label="Net commission" value={`${formatUnits(Number(customerSummary.netCommissionUnits || 0))} cr`} hint={`Pending ${formatUnits(Number(customerSummary.pendingCommissionUnits || 0))} · Approved ${formatUnits(Number(customerSummary.approvedCommissionUnits || 0))}`} />
+                  <StatCard label="Liabilities" value={`${formatUnits(Number(customerSummary.liabilitiesUnits || 0))} cr`} hint="Pending + approved" />
+                </div>
+              )}
+              <div className="mt-4 overflow-x-auto">
+                {customerRows.length === 0 ? (
+                  <EmptyState icon={<Users className="h-5 w-5" />} title="No referred customers" body="Customers attributed to a partner appear here." />
+                ) : (
+                  <table className="w-full min-w-[1000px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-500">
+                        <th className="py-2 pr-3">Customer</th>
+                        <th className="py-2 pr-3">Partner</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3 text-right">Renewals</th>
+                        <th className="py-2 pr-3 text-right">Gross</th>
+                        <th className="py-2 pr-3 text-right">Reversed</th>
+                        <th className="py-2 pr-3 text-right">Net</th>
+                        <th className="py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {customerRows.map((r) => {
+                        const c = (r.commissions as Record<string, number>) || {};
+                        return (
+                          <tr key={String(r.orgId)} className="border-b border-slate-100">
+                            <td className="py-2 pr-3">
+                              <p className="font-medium text-slate-800">{String(r.orgName || r.orgId)}</p>
+                              <p className="text-[11px] text-slate-400">{String(r.orgId)} · {String(r.referralAttributedAt || "").slice(0, 10)}</p>
+                            </td>
+                            <td className="py-2 pr-3 text-xs">{String(r.partnerName || "—")}<span className="block font-mono text-[10px] text-slate-400">{String(r.partnerCode || "")}</span></td>
+                            <td className="py-2 pr-3"><Badge tone="slate">{String(r.referralStatus || "")}</Badge></td>
+                            <td className="py-2 pr-3 text-right">{Number(r.renewalCount || 0)}</td>
+                            <td className="py-2 pr-3 text-right">{formatUnits(Number(c.gross || 0))} cr</td>
+                            <td className="py-2 pr-3 text-right">{formatUnits(Number(c.reversed || 0))} cr</td>
+                            <td className="py-2 pr-3 text-right font-semibold">{formatUnits(Number(r.netCommissionUnits || 0))} cr</td>
+                            <td className="py-2 text-right">
+                              <Button size="sm" variant="outline" disabled={busy} onClick={() => void correctAttribution(String(r.orgId), String(r.referredByPartnerId || ""))}>Correct</Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </Card>
           </TabsContent>
 

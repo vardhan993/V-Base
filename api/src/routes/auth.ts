@@ -6,7 +6,7 @@ import { commit, createWrite, docName, getDoc, updateWrite } from "../lib/fireba
 import { requireCaller } from "../lib/auth";
 import { bumpStats, requireModule, writeAudit } from "../lib/access";
 import { getConfig } from "../lib/config";
-import { getPartnerForUser } from "../lib/referral";
+import { getPartnerForUser, isSelfReferral, runSingleQuery } from "../lib/referral";
 
 const app = new Hono<AppEnv>();
 
@@ -100,6 +100,8 @@ const OnboardingSchema = z.object({
   businessType: z.string().trim().max(80).optional().default(""),
   intendedUsage: z.string().trim().max(500).optional().default(""),
   teamSize: z.string().trim().max(40).optional().default(""),
+  referralCode: z.string().trim().max(40).optional().default(""),
+  ref: z.string().trim().max(40).optional().default(""),
 });
 
 // Creates the caller's workspace during onboarding and sets them as owner.
@@ -111,6 +113,28 @@ app.post("/onboarding", async (c) => {
   const body = OnboardingSchema.parse(await c.req.json().catch(() => ({})));
   const config = await getConfig(c.env);
   const now = nowIso();
+  const refCode = String(body.referralCode || body.ref || "").trim();
+  let referredByPartnerId = "";
+  let referredByCode = "";
+  if (refCode) {
+    const rows = await runSingleQuery(c.env, "partners", "partnerCode", refCode);
+    const partner = rows[0] as Record<string, unknown> | undefined;
+    if (!partner || String(partner.status || "") !== "active") {
+      throw new ApiError(400, "INVALID_REFERRAL_CODE", "This referral code is not valid.");
+    }
+    if (isSelfReferral({ uid: String(partner.uid || ""), email: String(partner.email || "") }, caller.uid, caller.email)) {
+      throw new ApiError(400, "SELF_REFERRAL_NOT_ALLOWED", "You cannot refer yourself.");
+    }
+    if (caller.user.referredByPartnerId) {
+      throw new ApiError(409, "REFERRAL_ALREADY_ATTRIBUTED", "This account is already attributed to a referral partner.");
+    }
+    const existingAttr = await runSingleQuery(c.env, "referral_attributions", "uid", caller.uid);
+    if (existingAttr.length > 0) {
+      throw new ApiError(409, "REFERRAL_ALREADY_ATTRIBUTED", "This account is already attributed to a referral partner.");
+    }
+    referredByPartnerId = String(partner.id || "");
+    referredByCode = refCode;
+  }
   const orgId = randomId("org");
   const pkg = config.packages.find((p) => p.id === config.starterPlanId) || config.packages[0];
   const freePlan = config.freePlan;
@@ -140,6 +164,12 @@ app.post("/onboarding", async (c) => {
     createdAt: now,
     updatedAt: now,
   };
+  if (referredByPartnerId) {
+    org.referredByPartnerId = referredByPartnerId;
+    org.referredByCode = referredByCode;
+    org.referralAttributedAt = now;
+    org.referralStatus = "registered";
+  }
   const wallet: WalletDoc = {
     balance: starterCredits,
     purchased: 0,
@@ -162,6 +192,7 @@ app.post("/onboarding", async (c) => {
     updateWrite(c.env, `users/${caller.uid}`, {
       name: body.name || caller.user.name,
       orgId,
+      ...(referredByPartnerId ? { referredByPartnerId } : {}),
       onboarding: {
         companyName: body.companyName,
         industry: body.industry,
@@ -186,6 +217,20 @@ app.post("/onboarding", async (c) => {
         reference: "starter-entitlement",
         reason: useFree ? "Free plan starter credits" : `Starter credits on ${pkg?.name || "Starter"} plan`,
         createdAt: now,
+      })
+    );
+  }
+  if (referredByPartnerId) {
+    writes.push(
+      createWrite(c.env, `referral_attributions/${orgId}`, {
+        orgId,
+        uid: caller.uid,
+        partnerId: referredByPartnerId,
+        code: referredByCode,
+        attributedAt: now,
+        status: "registered",
+        locked: true,
+        policy: "first_valid",
       })
     );
   }

@@ -53,6 +53,15 @@ export interface ReferralConfig {
   minWithdrawalPaise: number;
   commissionApprovalRequired: boolean;
   dataSourceNotice: string;
+  // Customer acquisition (referral purchase) commission settings.
+  customerReferralEnabled: boolean;
+  customerReferralRateBps: number;
+  customerReferralRecurringEnabled: boolean;
+  customerReferralEligibilityDays: number;
+  customerReferralApprovalRequired: boolean;
+  customerReferralRatesByType: Record<string, number>;
+  customerReferralRecurringDurationMonths: number;
+  customerReferralMaxRenewals: number;
 }
 
 export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
@@ -73,6 +82,14 @@ export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
   commissionApprovalRequired: true,
   dataSourceNotice:
     "Submit only business contact data that you collected lawfully for business purposes. Do not submit stolen, unlawfully obtained, misleading, personal or prohibited data. V-Base may reject, suspend or remove any lead and suspend the contributor account.",
+  customerReferralEnabled: true,
+  customerReferralRateBps: 1000,
+  customerReferralRecurringEnabled: false,
+  customerReferralEligibilityDays: 365,
+  customerReferralApprovalRequired: true,
+  customerReferralRatesByType: {},
+  customerReferralRecurringDurationMonths: 12,
+  customerReferralMaxRenewals: 12,
 };
 
 export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined | null): ReferralConfig {
@@ -113,6 +130,24 @@ export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined |
     minWithdrawalPaise: int(src.minWithdrawalPaise, DEFAULT_REFERRAL_CONFIG.minWithdrawalPaise, 0, 1_000_000_000),
     commissionApprovalRequired: src.commissionApprovalRequired !== false,
     dataSourceNotice: String(src.dataSourceNotice ?? DEFAULT_REFERRAL_CONFIG.dataSourceNotice).slice(0, 2000),
+    customerReferralEnabled: src.customerReferralEnabled !== false,
+    customerReferralRateBps: int(src.customerReferralRateBps, DEFAULT_REFERRAL_CONFIG.customerReferralRateBps, 0, 10_000),
+    customerReferralRecurringEnabled: src.customerReferralRecurringEnabled === true,
+    customerReferralEligibilityDays: int(src.customerReferralEligibilityDays, DEFAULT_REFERRAL_CONFIG.customerReferralEligibilityDays, 0, 3650),
+    customerReferralApprovalRequired: src.customerReferralApprovalRequired !== false,
+    customerReferralRecurringDurationMonths: int(src.customerReferralRecurringDurationMonths, DEFAULT_REFERRAL_CONFIG.customerReferralRecurringDurationMonths, 0, 120),
+    customerReferralMaxRenewals: int(src.customerReferralMaxRenewals, DEFAULT_REFERRAL_CONFIG.customerReferralMaxRenewals, 0, 1000),
+    customerReferralRatesByType:
+      src.customerReferralRatesByType && typeof src.customerReferralRatesByType === "object"
+        ? (() => {
+            const out: Record<string, number> = {};
+            for (const [k, v] of Object.entries(src.customerReferralRatesByType as Record<string, unknown>)) {
+              const n = typeof v === "number" ? Math.round(v) : Number.NaN;
+              if (k.trim() && Number.isFinite(n)) out[k.trim().slice(0, 40)] = Math.min(10_000, Math.max(0, n));
+            }
+            return out;
+          })()
+        : {},
   };
 }
 
@@ -439,6 +474,14 @@ export function publicConfig(config: PlatformConfig) {
       minWithdrawalPaise: config.referral.minWithdrawalPaise,
       commissionApprovalRequired: config.referral.commissionApprovalRequired,
       dataSourceNotice: config.referral.dataSourceNotice,
+      customerReferralEnabled: config.referral.customerReferralEnabled,
+      customerReferralRateBps: config.referral.customerReferralRateBps,
+      customerReferralRecurringEnabled: config.referral.customerReferralRecurringEnabled,
+      customerReferralEligibilityDays: config.referral.customerReferralEligibilityDays,
+      customerReferralApprovalRequired: config.referral.customerReferralApprovalRequired,
+      customerReferralRatesByType: config.referral.customerReferralRatesByType,
+      customerReferralRecurringDurationMonths: config.referral.customerReferralRecurringDurationMonths,
+      customerReferralMaxRenewals: config.referral.customerReferralMaxRenewals,
     },
   };
 }

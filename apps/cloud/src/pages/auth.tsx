@@ -112,12 +112,14 @@ export interface PendingOnboarding {
   businessType: string;
   intendedUsage: string;
   teamSize: string;
+  referralCode?: string;
 }
 
 export function SignupPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = params.get("next") || "";
+  const refCode = params.get("ref") || "";
   const isPartnerSignup = next.startsWith("/partner");
   const [form, setForm] = useState({
     name: "",
@@ -147,7 +149,8 @@ export function SignupPage() {
         businessType: form.businessType,
         intendedUsage: form.intendedUsage.trim(),
         teamSize: form.teamSize,
-      };
+        referralCode: refCode,
+      } as PendingOnboarding & { referralCode?: string };
       localStorage.setItem("vbase:onboarding", JSON.stringify(pending));
       toast("Account created. Check your email to verify your address.", "success");
       navigate(`/verify-email${next ? `?next=${encodeURIComponent(next)}` : ""}`, { replace: true });

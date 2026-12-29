@@ -31,9 +31,13 @@ import { fieldPriceFor, getConfig, unlockCostFor, type PlatformConfig } from "./
 import { bumpStats, writeAudit } from "./access";
 import {
   calcCommissionForPartner,
+  calcPurchaseCommissionUnits,
+  customerReferralRateBps,
+  customerReferralRecurringAllowed,
   defaultWallet,
   financialTxWrite,
   getPartnerWallet,
+  isRecurringPurchaseType,
   partnerLedgerWrite,
   type PartnerDoc,
 } from "./referral";
@@ -61,6 +65,7 @@ export interface LedgerEntry {
   conversionRate?: number;
   fields?: ContactField[];
   fieldCosts?: Array<{ field: ContactField; credits: number }>;
+  purchaseType?: string;
   createdAt: string;
 }
 
@@ -889,6 +894,7 @@ export interface AdjustInput {
   paymentReference?: string;
   verifiedPayment?: boolean;
   amountPaid?: number;
+  purchaseType?: string;
 }
 
 export interface AdjustOutcome {
@@ -931,6 +937,7 @@ export async function adjustCredits(
   const orgDoc = await getDoc(env, `orgs/${input.orgId}`);
   if (!orgDoc) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
   const org = orgDoc.data as unknown as OrgDoc;
+  const config = await getConfig(env);
 
   for (let attempt = 0; attempt < 4; attempt++) {
     const freshOrg = await getDoc(env, `orgs/${input.orgId}`);
@@ -973,7 +980,9 @@ export async function adjustCredits(
       type: ACTION_TYPE[input.action],
       reference: (input.paymentReference || "").trim() || ledgerId,
       reason: input.reason.trim().slice(0, 300),
+      partnerId: String((freshOrg.data as Record<string, unknown>).referredByPartnerId || ""),
       ...(input.paymentReference ? { paymentReference: input.paymentReference.trim().slice(0, 120) } : {}),
+      ...(input.purchaseType ? { purchaseType: String(input.purchaseType).trim() } : {}),
       createdAt: now,
     };
     const writes: Write[] = [
@@ -1000,11 +1009,111 @@ export async function adjustCredits(
         },
       }),
     ];
+    // Customer referral purchase commission (separate from lead contributor commissions).
+    const referredPartnerId = String((freshOrg.data as Record<string, unknown>).referredByPartnerId || "");
+    const purchaseType = String(input.purchaseType || "credit").trim() || "credit";
+    let generatedCommission = false;
+    const isRecurring = isRecurringPurchaseType(purchaseType);
+    const verifiedPurchase = input.action === "purchase" && input.verifiedPayment === true && Boolean(input.paymentReference);
+    if (verifiedPurchase && referredPartnerId && config.referral.customerReferralEnabled) {
+      const attributedAt = String((freshOrg.data as Record<string, unknown>).referralAttributedAt || "");
+      const renewalCount = Number((freshOrg.data as Record<string, unknown>).referralRenewalCount || 0);
+      const eligible = customerReferralRecurringAllowed(config.referral, attributedAt, renewalCount, purchaseType, now);
+      if (eligible) {
+        const amountPaise = Math.round((input.amountPaid || 0) * 100);
+        const rate = customerReferralRateBps(config.referral, purchaseType);
+        const commissionUnits = calcPurchaseCommissionUnits(amountPaise, rate, config.referral.creditToInrPaise);
+        if (commissionUnits > 0) {
+          const commissionId = `crc_${hashKey(`${input.orgId}|${String(input.paymentReference).trim()}`)}`;
+          const existingComm = await getDoc(env, `partners/${referredPartnerId}/ledger/${commissionId}`);
+          if (!existingComm) {
+            generatedCommission = true;
+            const autoApprove = config.referral.customerReferralApprovalRequired === false;
+            const pw = await getPartnerWallet(env, referredPartnerId);
+            const prevWallet = { ...defaultWallet(now), ...pw.wallet };
+            const nextWallet = {
+              ...prevWallet,
+              pendingUnits: (prevWallet.pendingUnits || 0) + (autoApprove ? 0 : commissionUnits),
+              approvedUnits: (prevWallet.approvedUnits || 0) + (autoApprove ? commissionUnits : 0),
+              lifetimeUnits: (prevWallet.lifetimeUnits || 0) + commissionUnits,
+              updatedAt: now,
+            };
+            writes.push(
+              pw.doc
+                ? updateWrite(env, `partners/${referredPartnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime })
+                : createWrite(env, `partners/${referredPartnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>)
+            );
+            writes.push(
+              partnerLedgerWrite(env, referredPartnerId, commissionId, {
+                uid: referredPartnerId,
+                orgId: input.orgId,
+                customerUserId: actor.uid,
+                leadId: "",
+                unlockId: "",
+                type: "customer_referral_commission",
+                status: autoApprove ? "approved" : "pending",
+                creditsDeducted: 0,
+                commissionRateBps: rate,
+                commissionUnits,
+                platformRetainedUnits: 0,
+                partnerEarningsUnits: commissionUnits,
+                totalUnits: commissionUnits,
+                currency: "INR",
+                conversionRatePaisePerCredit: config.referral.creditToInrPaise,
+                rateSource: "customer_referral",
+                tierId: "",
+                reason: `Customer referral commission for purchase ${input.paymentReference}`,
+                purchaseType,
+                amountPaise,
+                relatedId: ledgerId,
+                createdAt: now,
+                createdBy: "system",
+              })
+            );
+            writes.push(
+              financialTxWrite(env, {
+                id: `ft_${commissionId}`,
+                type: "customer_referral_commission",
+                status: autoApprove ? "approved" : "pending",
+                userId: actor.uid,
+                orgId: input.orgId,
+                partnerId: referredPartnerId,
+                creditsDeducted: 0,
+                commissionRateBps: rate,
+                partnerEarningsUnits: commissionUnits,
+                platformRetainedUnits: 0,
+                currency: "INR",
+                conversionRate: config.referral.creditToInrPaise,
+                amountPaise,
+                reason: `Customer referral commission for purchase ${input.paymentReference}`,
+                relatedTransactionId: ledgerId,
+                paymentReference: input.paymentReference || "",
+                createdAt: now,
+                createdBy: "system",
+              })
+            );
+          }
+        }
+      }
+    }
     try {
       await commit(env, writes);
     } catch (err) {
       if (isRetryable(err)) continue;
       throw err;
+    }
+    if (verifiedPurchase && referredPartnerId) {
+      try {
+        const renewalCount = Number((freshOrg.data as Record<string, unknown>).referralRenewalCount || 0);
+        const updates: Record<string, unknown> = { referralStatus: isRecurring ? "active_subscription" : "paid", updatedAt: now };
+        if (generatedCommission && isRecurring) {
+          updates.referralRenewalCount = renewalCount + 1;
+          updates.referralLastRenewalAt = now;
+        }
+        await commit(env, [updateWrite(env, `orgs/${input.orgId}`, updates)]);
+      } catch {
+        // best effort
+      }
     }
     const isVerifiedPurchase = input.action === "purchase" && input.verifiedPayment === true && Boolean(input.paymentReference);
     await writeAudit(env, input.orgId, actor, "credits.adjusted", ledgerId, {
@@ -1034,6 +1143,7 @@ export async function reverseLedgerEntry(
   ledgerId: string,
   reason: string
 ): Promise<{ balance: number; reversalId: string; commissionReversedUnits?: number }> {
+  const config = await getConfig(env);
   if (!reason || reason.trim().length < 3) throw new ApiError(400, "REASON_REQUIRED", "A reason is required to reverse an entry.");
   const originalDoc = await getDoc(env, `orgs/${orgId}/credit_ledger/${ledgerId}`);
   if (!originalDoc) throw new ApiError(404, "NOT_FOUND", "Ledger entry not found.");
@@ -1071,6 +1181,26 @@ export async function reverseLedgerEntry(
     approvalExists = Boolean(aprDoc) || String(commissionEntry?.status || "") === "approved";
     reversalExists = Boolean(revDoc);
   }
+
+  // Customer referral purchase commission reversal (if this ledger entry was a purchase).
+  const custPartnerId = original.type === "purchase" ? String(original.partnerId || "") : "";
+  const custPaymentRef = original.type === "purchase" ? String(original.paymentReference || original.reference || "") : "";
+  const custCommissionId = custPartnerId && custPaymentRef ? `crc_${hashKey(`${orgId}|${custPaymentRef}`)}` : "";
+  let custCommissionEntry: Record<string, unknown> | null = null;
+  let custReversalExists = false;
+  if (custCommissionId) {
+    const [cd, rd] = await getDocs(env, [
+      `partners/${custPartnerId}/ledger/${custCommissionId}`,
+      `partners/${custPartnerId}/ledger/rev_${custCommissionId}`,
+    ]);
+    custCommissionEntry = cd ? (cd.data as Record<string, unknown>) : null;
+    custReversalExists = Boolean(rd);
+  }
+  const isCustReferralPurchase = original.type === "purchase" && Boolean(custPartnerId);
+  const custPurchaseType = isCustReferralPurchase
+    ? String(original.purchaseType || custCommissionEntry?.purchaseType || "")
+    : "";
+  const isCustRecurring = isRecurringPurchaseType(custPurchaseType);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const walletDoc = await getDoc(env, `orgs/${orgId}/wallet/current`);
@@ -1110,7 +1240,20 @@ export async function reverseLedgerEntry(
     };
     const writes: Write[] = [
       walletDoc ? updateWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }),
-      updateWrite(env, `orgs/${orgId}`, { creditBalance: newBalance, updatedAt: now }, { updateTime: orgDoc.updateTime }),
+      updateWrite(env, `orgs/${orgId}`, (() => {
+        const patch: Record<string, unknown> = { creditBalance: newBalance, updatedAt: now };
+        if (isCustReferralPurchase) {
+          if (isCustRecurring) {
+            const currentCount = Number((orgData as unknown as Record<string, unknown>).referralRenewalCount || 0);
+            const newCount = Math.max(0, currentCount - 1);
+            patch.referralRenewalCount = newCount;
+            patch.referralStatus = newCount > 0 ? "active_subscription" : "cancelled";
+          } else {
+            patch.referralStatus = "refunded";
+          }
+        }
+        return patch;
+      })(), { updateTime: orgDoc.updateTime }),
       createWrite(env, `orgs/${orgId}/credit_ledger/${reversalId}`, entry as unknown as Record<string, unknown>),
       financialTxWrite(env, {
         id: `ft_${reversalId}`,
@@ -1201,6 +1344,73 @@ export async function reverseLedgerEntry(
       );
     }
 
+    // Reverse customer referral purchase commission if applicable.
+    let custReversedUnits = 0;
+    if (custCommissionId && custCommissionEntry && !custReversalExists) {
+      const pw = await getPartnerWallet(env, custPartnerId);
+      if (pw.doc) {
+        const current: PartnerWalletDoc = { ...defaultWallet(now), ...pw.wallet };
+        const units = Number(custCommissionEntry.commissionUnits || custCommissionEntry.partnerEarningsUnits || 0);
+        const approved = String(custCommissionEntry.status || "") === "approved";
+        const next: PartnerWalletDoc = { ...current };
+        if (approved) {
+          const available = Math.max(0, (current.approvedUnits || 0) - (current.reservedUnits || 0));
+          if (available < units) {
+            throw new ApiError(409, "COMMISSION_FUNDS_LOCKED", "The customer referral commission is reserved or already paid. Resolve that withdrawal before refunding this purchase.");
+          }
+          next.approvedUnits = Math.max(0, (current.approvedUnits || 0) - units);
+        } else {
+          next.pendingUnits = Math.max(0, (current.pendingUnits || 0) - units);
+        }
+        next.reversedUnits = (current.reversedUnits || 0) + units;
+        next.updatedAt = now;
+        custReversedUnits = units;
+        writes.push(updateWrite(env, `partners/${custPartnerId}/wallet/current`, next as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime }));
+        writes.push(
+          partnerLedgerWrite(env, custPartnerId, `rev_${custCommissionId}`, {
+            uid: String(custCommissionEntry.uid || custPartnerId),
+            orgId,
+            customerUserId: actor.uid,
+            leadId: "",
+            unlockId: "",
+            type: "reversal",
+            status: "completed",
+            creditsDeducted: 0,
+            commissionRateBps: Number(custCommissionEntry.commissionRateBps || 0),
+            commissionUnits: units,
+            platformRetainedUnits: 0,
+            partnerEarningsUnits: -units,
+            currency: "INR",
+            conversionRatePaisePerCredit: Number(custCommissionEntry.conversionRatePaisePerCredit || config.referral.creditToInrPaise),
+            reason: reason.trim().slice(0, 300),
+            relatedId: custCommissionId,
+            reverses: custCommissionId,
+            createdAt: now,
+            createdBy: actor.uid,
+          })
+        );
+        writes.push(
+          financialTxWrite(env, {
+            id: `ft_rev_${custCommissionId}`,
+            type: "reversal",
+            status: "completed",
+            userId: actor.uid,
+            orgId,
+            partnerId: custPartnerId,
+            creditsDeducted: 0,
+            partnerEarningsUnits: -units,
+            platformRetainedUnits: 0,
+            currency: "INR",
+            conversionRate: Number(custCommissionEntry.conversionRatePaisePerCredit || config.referral.creditToInrPaise),
+            reason: reason.trim().slice(0, 300),
+            relatedTransactionId: custCommissionId,
+            createdAt: now,
+            createdBy: actor.uid,
+          })
+        );
+      }
+    }
+
     if (original.type === "unlock" && original.prospectId) {
       const reversedFields = Array.isArray(original.fields) ? original.fields : [];
       if (reversedFields.length > 0) {
@@ -1228,10 +1438,10 @@ export async function reverseLedgerEntry(
       delta,
       reason,
       partnerId,
-      commissionReversedUnits: reversedUnits,
+      commissionReversedUnits: reversedUnits + custReversedUnits,
     });
     await bumpStats(env, { creditsIssued: delta > 0 ? delta : 0, creditsConsumed: delta < 0 ? -delta : 0 });
-    return { balance: newBalance, reversalId, ...(reversedUnits ? { commissionReversedUnits: reversedUnits } : {}) };
+    return { balance: newBalance, reversalId, ...((reversedUnits + custReversedUnits) ? { commissionReversedUnits: reversedUnits + custReversedUnits } : {}) };
   }
   throw new ApiError(409, "ADJUST_RETRY", "The reversal hit concurrent activity. Try again.");
 }
