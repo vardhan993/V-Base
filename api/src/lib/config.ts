@@ -116,11 +116,120 @@ export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined |
   };
 }
 
+export type ContactField = "fullName" | "email" | "phone" | "linkedin";
+export const CONTACT_FIELDS: ContactField[] = ["fullName", "email", "phone", "linkedin"];
+export type FieldPrices = Record<ContactField, number>;
+export const DEFAULT_FIELD_PRICES: FieldPrices = { fullName: 1, email: 2, phone: 3, linkedin: 1 };
+
+export interface FreePlanConfig {
+  enabled: boolean;
+  monthlyCredits: number;
+  seats: number;
+  savedLeads: number;
+  searchLimitPerDay: number;
+  unlockLimitPerDay: number;
+}
+
+export const DEFAULT_FREE_PLAN: FreePlanConfig = {
+  enabled: true,
+  monthlyCredits: 20,
+  seats: 2,
+  savedLeads: 50,
+  searchLimitPerDay: 100,
+  unlockLimitPerDay: 25,
+};
+
+export function mergeFieldPrices(input: Partial<FieldPrices> | undefined | null): FieldPrices {
+  const out: FieldPrices = { ...DEFAULT_FIELD_PRICES };
+  if (!input) return out;
+  for (const f of CONTACT_FIELDS) {
+    const n = typeof input[f] === "number" ? Math.round(input[f] as number) : Number.NaN;
+    if (Number.isFinite(n)) out[f] = Math.min(10000, Math.max(0, n));
+  }
+  return out;
+}
+
+export function mergeFreePlan(input: Partial<FreePlanConfig> | undefined | null): FreePlanConfig {
+  const src = input || {};
+  const num = (v: unknown, fallback: number, min: number, max: number) => {
+    const n = typeof v === "number" ? Math.round(v) : Number.NaN;
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
+  return {
+    enabled: src.enabled !== false,
+    monthlyCredits: num(src.monthlyCredits, DEFAULT_FREE_PLAN.monthlyCredits, 0, 100000),
+    seats: num(src.seats, DEFAULT_FREE_PLAN.seats, 1, 1000),
+    savedLeads: num(src.savedLeads, DEFAULT_FREE_PLAN.savedLeads, 0, 100000),
+    searchLimitPerDay: num(src.searchLimitPerDay, DEFAULT_FREE_PLAN.searchLimitPerDay, 1, 100000),
+    unlockLimitPerDay: num(src.unlockLimitPerDay, DEFAULT_FREE_PLAN.unlockLimitPerDay, 1, 100000),
+  };
+}
+
+// Free-plan credits reset on the first day of each UTC month. Returns the next reset date.
+export function nextMonthlyResetIso(now = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+}
+
+export function fieldPriceFor(config: PlatformConfig, field: ContactField): number {
+  const price = config.fieldPrices[field];
+  return Math.max(0, Math.round(typeof price === "number" ? price : DEFAULT_FIELD_PRICES[field]));
+}
+
+export type EnrichField =
+  | "email"
+  | "phone"
+  | "linkedin"
+  | "website"
+  | "company"
+  | "jobTitle"
+  | "location"
+  | "industry"
+  | "companySize";
+export const ENRICH_FIELDS: EnrichField[] = ["email", "phone", "linkedin", "website", "company", "jobTitle", "location", "industry", "companySize"];
+export type EnrichFieldPrices = Record<EnrichField, number>;
+export const DEFAULT_ENRICH_PRICES: EnrichFieldPrices = {
+  email: 2,
+  phone: 3,
+  linkedin: 1,
+  website: 1,
+  company: 1,
+  jobTitle: 1,
+  location: 1,
+  industry: 1,
+  companySize: 1,
+};
+export type EnrichVerificationPolicy = "format_valid" | "verified_only";
+export interface EnrichmentConfig {
+  fieldPrices: EnrichFieldPrices;
+  verificationPolicy: EnrichVerificationPolicy;
+}
+export const DEFAULT_ENRICHMENT: EnrichmentConfig = {
+  fieldPrices: { ...DEFAULT_ENRICH_PRICES },
+  verificationPolicy: "format_valid",
+};
+export function mergeEnrichmentConfig(input: Partial<EnrichmentConfig> | undefined | null): EnrichmentConfig {
+  const src = input || {};
+  const out: EnrichmentConfig = { fieldPrices: { ...DEFAULT_ENRICH_PRICES }, verificationPolicy: "format_valid" };
+  const prices = (src.fieldPrices || {}) as Partial<EnrichFieldPrices>;
+  for (const f of ENRICH_FIELDS) {
+    const n = typeof prices[f] === "number" ? (prices[f] as number) : Number.NaN;
+    if (Number.isFinite(n)) out.fieldPrices[f] = Math.min(10000, Math.max(0, Math.round(n)));
+  }
+  out.verificationPolicy = src.verificationPolicy === "verified_only" ? "verified_only" : "format_valid";
+  return out;
+}
+export function enrichPriceFor(config: PlatformConfig, field: EnrichField): number {
+  return Math.max(0, Math.round(config.enrichment.fieldPrices[field] ?? DEFAULT_ENRICH_PRICES[field]));
+}
+
 export interface PlatformConfig {
   companyName: string;
   supportEmail: string;
   supportHours: string;
   unlockCost: number;
+  fieldPrices: FieldPrices;
+  freePlan: FreePlanConfig;
+  enrichment: EnrichmentConfig;
   categoryCosts: Record<string, number>;
   starterCredits: number;
   starterPlanId: string;
@@ -219,6 +328,9 @@ export const DEFAULT_CONFIG: PlatformConfig = {
   supportEmail: "",
   supportHours: "",
   unlockCost: 5,
+  fieldPrices: { ...DEFAULT_FIELD_PRICES },
+  freePlan: { ...DEFAULT_FREE_PLAN },
+  enrichment: { ...DEFAULT_ENRICHMENT, fieldPrices: { ...DEFAULT_ENRICH_PRICES } },
   categoryCosts: {},
   starterCredits: 20,
   starterPlanId: "starter",
@@ -284,6 +396,9 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
     legal: { ...DEFAULT_CONFIG.legal, ...(data.legal || {}) },
     maintenance: { ...DEFAULT_CONFIG.maintenance, ...(data.maintenance || {}) },
     categoryCosts: data.categoryCosts || {},
+    fieldPrices: mergeFieldPrices(data.fieldPrices),
+    freePlan: mergeFreePlan(data.freePlan),
+    enrichment: mergeEnrichmentConfig(data.enrichment),
     referral: mergeReferralConfig(data.referral),
   };
 }
@@ -302,6 +417,9 @@ export function publicConfig(config: PlatformConfig) {
     supportHours: config.supportHours,
     supportNote: config.supportNote,
     unlockCost: config.unlockCost,
+    fieldPrices: config.fieldPrices,
+    freePlan: config.freePlan,
+    enrichment: config.enrichment,
     starterCredits: config.starterCredits,
     packages: config.packages.filter((p) => p.active !== false),
     modules: config.modules,

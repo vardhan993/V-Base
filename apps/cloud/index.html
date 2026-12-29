@@ -1,22 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="theme-dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>V-Base — Discover. Unlock. Connect. Convert.</title>
+    <title>V-Base — AI-Powered B2B Prospect Intelligence &amp; CRM</title>
     <meta
       name="description"
-      content="V-Base is a B2B prospect intelligence and CRM platform. Search prospects, preview masked profiles, unlock verified contact details with credits, and manage your pipeline in one workspace."
+      content="V-Base is an AI-powered B2B prospect intelligence and CRM platform. Find business prospects, preview protected contacts, unlock only the fields you need, and manage your pipeline in one workspace."
     />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta name="theme-color" content="#050a16" />
     <meta property="og:title" content="V-Base — Your Business Data. One Powerful Base." />
     <meta
       property="og:description"
-      content="Stop spending hours finding prospects. Start building relationships. Discover, unlock and manage B2B prospects in one CRM."
+      content="AI-Powered B2B Prospect Intelligence & CRM. Discover decision-makers, unlock only the contact fields you need, and convert in one workspace."
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      try {
+        if (localStorage.getItem("vbase:theme") === "light") {
+          document.documentElement.className = "theme-light";
+        }
+      } catch (e) {}
+      try {
+        var l = localStorage.getItem("vbase:lang");
+        if (l) document.documentElement.lang = l;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

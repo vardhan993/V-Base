@@ -81,6 +81,8 @@ app.get("/me", async (c) => {
       : null,
     platform: {
       unlockCost: config.unlockCost,
+      fieldPrices: config.fieldPrices,
+      freePlan: config.freePlan,
       starterCredits: config.starterCredits,
       modules: config.modules,
       maintenance: config.maintenance,
@@ -111,20 +113,23 @@ app.post("/onboarding", async (c) => {
   const now = nowIso();
   const orgId = randomId("org");
   const pkg = config.packages.find((p) => p.id === config.starterPlanId) || config.packages[0];
+  const freePlan = config.freePlan;
+  const useFree = freePlan.enabled === true;
   const starterCredits = Math.max(0, Math.round(config.starterCredits));
   const org: Record<string, unknown> = {
     name: body.companyName,
     ownerId: caller.uid,
     status: "active",
-    planId: pkg?.id || "starter",
+    planId: useFree ? "free" : pkg?.id || "starter",
     industry: body.industry,
     businessType: body.businessType,
     teamSize: body.teamSize,
     creditBalance: starterCredits,
-    seatLimit: pkg?.seats || 3,
-    exportAllowed: pkg?.exportAllowed || false,
-    bulkUnlockAllowed: pkg?.bulkUnlockAllowed || false,
-    supportLevel: pkg?.supportLevel || "Email support",
+    seatLimit: useFree ? freePlan.seats : pkg?.seats || 3,
+    exportAllowed: useFree ? false : pkg?.exportAllowed || false,
+    bulkUnlockAllowed: useFree ? false : pkg?.bulkUnlockAllowed || false,
+    supportLevel: useFree ? "Community support" : pkg?.supportLevel || "Email support",
+    freePlan: useFree,
     settings: {
       defaultCurrency: pkg?.currency || "INR",
       automationEnabled: true,
@@ -179,7 +184,7 @@ app.post("/onboarding", async (c) => {
         newBalance: starterCredits,
         type: "starter",
         reference: "starter-entitlement",
-        reason: `Starter credits on ${pkg?.name || "Starter"} plan`,
+        reason: useFree ? "Free plan starter credits" : `Starter credits on ${pkg?.name || "Starter"} plan`,
         createdAt: now,
       })
     );

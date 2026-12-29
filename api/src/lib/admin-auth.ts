@@ -4,7 +4,7 @@ import { requireCaller } from "./auth";
 
 export async function requireAdmin(c: AppContext): Promise<Caller> {
   const caller = await requireCaller(c);
-  if (!caller.isPlatformAdmin || caller.supportAccess) {
+  if (!caller.isPlatformAdmin || (caller.supportAccess && !caller.isPlatformOwner)) {
     throw new ApiError(403, "FORBIDDEN", "Platform administrator access is required.");
   }
   return caller;
@@ -12,7 +12,7 @@ export async function requireAdmin(c: AppContext): Promise<Caller> {
 
 export async function requirePlatformOwner(c: AppContext): Promise<Caller> {
   const caller = await requireCaller(c);
-  if (!caller.isPlatformOwner || caller.supportAccess) {
+  if (!caller.isPlatformOwner) {
     throw new ApiError(403, "FORBIDDEN", "Platform owner access is required.");
   }
   return caller;

@@ -164,6 +164,8 @@ export interface Caller {
   platformRole: "owner" | "admin" | null;
   unlimitedCredits: boolean;
   supportAccess: boolean;
+  apiKeyId?: string;
+  apiKeyScopes?: string[];
 }
 
 export type AppEnv = { Bindings: Env; Variables: { caller: Caller } };

@@ -11,6 +11,11 @@ import { formatDate, formatMoney } from "@/lib/utils";
 interface CreditsResponse {
   wallet: WalletType;
   unlockCost: number;
+  fieldPrices: Record<string, number>;
+  freePlan: { enabled: boolean; monthlyCredits: number; seats: number; savedLeads: number; searchLimitPerDay: number; unlockLimitPerDay: number };
+  isFreePlan: boolean;
+  monthlyResetAt: string;
+  monthlyCreditsGranted: number;
   lowBalanceThreshold: number;
   packages: PackageDef[];
   recentLedger: LedgerEntry[];
@@ -183,13 +188,36 @@ export function CreditsPage() {
               </button>
             </Card>
             <Card className="p-5">
-              <h2 className="text-base font-bold text-slate-900">Current plan</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-slate-900">Current plan</h2>
+                {data?.isFreePlan && <Badge tone="green">Free plan</Badge>}
+              </div>
               <p className="mt-2 text-2xl font-black capitalize text-indigo-700">{data?.planId || me?.org?.planId}</p>
+              {data?.isFreePlan && data.freePlan && (
+                <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-xs text-indigo-900">
+                  <p className="font-semibold">Free plan usage</p>
+                  <p className="mt-1">Remaining free credits: <strong>{wallet?.balance ?? 0}</strong> of {data.freePlan.monthlyCredits} monthly</p>
+                  <p className="mt-0.5">Monthly reset: {formatDate(data.monthlyResetAt)}</p>
+                  <p className="mt-0.5">Daily limits: {data.freePlan.searchLimitPerDay} searches · {data.freePlan.unlockLimitPerDay} unlocks</p>
+                  <button className="mt-2 font-bold underline" onClick={() => setParams({ tab: "packages" })}>Compare upgrade options</button>
+                </div>
+              )}
               <ul className="mt-4 space-y-2 text-sm text-slate-600">
                 <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {data?.exportAllowed || me?.org?.exportAllowed ? "CSV / JSON exports" : "Exports not included"}</li>
                 <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {data?.bulkUnlockAllowed || me?.org?.bulkUnlockAllowed ? "Bulk unlock" : "Bulk unlock not included"}</li>
                 <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {me?.org?.seatLimit} user seats</li>
               </ul>
+              {data?.fieldPrices && (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <p className="font-bold uppercase tracking-wide text-slate-500">Field unlock pricing</p>
+                  <ul className="mt-2 space-y-1.5 text-slate-600">
+                    <li className="flex justify-between"><span>Contact full name</span><strong>{data.fieldPrices.fullName} credits</strong></li>
+                    <li className="flex justify-between"><span>Business email</span><strong>{data.fieldPrices.email} credits</strong></li>
+                    <li className="flex justify-between"><span>Phone number</span><strong>{data.fieldPrices.phone} credits</strong></li>
+                    <li className="flex justify-between"><span>LinkedIn profile</span><strong>{data.fieldPrices.linkedin} credits</strong></li>
+                  </ul>
+                </div>
+              )}
               <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
                 Payment mode: manual verification. Online payment is not enabled yet. Credits are added only after an administrator verifies payment and
                 records a payment reference.
@@ -222,6 +250,24 @@ export function CreditsPage() {
               </Card>
             ))}
           </div>
+          <Card className="mt-5 p-5">
+            <h3 className="text-sm font-bold text-slate-900">Free plan vs paid plans</h3>
+            <div className="mt-3 grid gap-3 text-xs sm:grid-cols-3">
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="font-semibold text-slate-700">Free plan</p>
+                <p className="mt-1 text-slate-500">{data?.freePlan?.monthlyCredits ?? 20} credits / month · {data?.freePlan?.seats ?? 2} seats · basic CRM · upgrade prompts at limits.</p>
+              </div>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                <p className="font-semibold text-indigo-900">Paid plans</p>
+                <p className="mt-1 text-indigo-800">More credits, more seats, CSV/JSON exports, bulk unlock, priority support.</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="font-semibold text-slate-700">Field pricing</p>
+                <p className="mt-1 text-slate-500">Name {data?.fieldPrices?.fullName ?? 1} · Email {data?.fieldPrices?.email ?? 2} · Phone {data?.fieldPrices?.phone ?? 3} · LinkedIn {data?.fieldPrices?.linkedin ?? 1} credits.</p>
+              </div>
+            </div>
+            <button className="mt-3 text-xs font-semibold text-indigo-600 underline" onClick={() => setParams({ tab: "packages" })}>{data?.isFreePlan ? "Choose an upgrade" : "Request more credits"}</button>
+          </Card>
           <p className="mt-4 text-xs text-slate-400">Plan prices and credit amounts are set by the platform administrator. Extra credits can be priced separately: {data?.packages.map((p) => `${p.name}: ${formatMoney(p.extraCreditPrice, p.currency)}`).join(" · ")}.</p>
         </TabsContent>
 

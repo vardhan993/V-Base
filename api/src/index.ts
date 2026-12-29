@@ -17,6 +17,13 @@ import adminReferralRoutes from "./routes/admin-referrals";
 import partnerRoutes from "./routes/partner";
 import exportRoutes from "./routes/export";
 import importRoutes from "./routes/import";
+import enrichRoutes from "./routes/enrich";
+import aiRoutes from "./routes/ai";
+import verifyRoutes from "./routes/verify";
+import apiKeyRoutes from "./routes/api-keys";
+import mcpRoutes from "./routes/mcp";
+import integrationRoutes from "./routes/integrations";
+import { processDueWebhookDeliveries } from "./lib/webhooks";
 
 const app = new Hono<AppEnv>();
 
@@ -74,6 +81,12 @@ app.route("/api/v1", adminReferralRoutes);
 app.route("/api/v1", partnerRoutes);
 app.route("/api/v1", exportRoutes);
 app.route("/api/v1", importRoutes);
+app.route("/api/v1", enrichRoutes);
+app.route("/api/v1", aiRoutes);
+app.route("/api/v1", verifyRoutes);
+app.route("/api/v1", apiKeyRoutes);
+app.route("/api/v1", mcpRoutes);
+app.route("/api/v1", integrationRoutes);
 
 app.notFound((c) => c.json(errorBody("NOT_FOUND", "Endpoint not found."), 404));
 
@@ -94,4 +107,13 @@ app.onError((err, c) => {
   return c.json(errorBody("INTERNAL", "Something went wrong. Try again."), 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      processDueWebhookDeliveries(env).catch((err) => {
+        console.error("webhook_retry_sweep_failed", { message: err instanceof Error ? err.message : String(err) });
+      })
+    );
+  },
+};

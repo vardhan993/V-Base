@@ -1,7 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { AppContext, Caller, MemberDoc, OrgDoc, Role, UserDoc } from "./types";
 import { ApiError, nowIso } from "./http";
-import { getDoc, commit, createWrite } from "./firebase";
+import { getDoc, commit, createWrite, updateWrite } from "./firebase";
+import { hashApiKey } from "./apikey";
 
 const JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
@@ -35,6 +36,66 @@ export async function verifyIdToken(env: AppContext["env"], token: string): Prom
   }
 }
 
+async function requireApiKeyCaller(c: AppContext, rawKey: string): Promise<Caller> {
+  const hash = await hashApiKey(rawKey);
+  const keyDoc = await getDoc(c.env, `api_keys/${hash}`);
+  if (!keyDoc || keyDoc.data.revokedAt) {
+    throw new ApiError(401, "INVALID_API_KEY", "This API key is invalid or has been revoked.");
+  }
+  if (keyDoc.data.expiresAt && Date.parse(String(keyDoc.data.expiresAt)) < Date.now()) {
+    throw new ApiError(401, "API_KEY_EXPIRED", "This API key has expired.");
+  }
+  const orgId = String(keyDoc.data.orgId || "");
+  if (!orgId) throw new ApiError(401, "INVALID_API_KEY", "This API key is not linked to a workspace.");
+  const orgDoc = await getDoc(c.env, `orgs/${orgId}`);
+  if (!orgDoc) throw new ApiError(403, "NO_ORG", "Workspace not found.");
+  const orgData = orgDoc.data as unknown as OrgDoc;
+  if (orgData.status === "suspended") throw new ApiError(403, "WORKSPACE_SUSPENDED", "This workspace is suspended. Contact support.");
+  const org = { ...orgData, id: orgId };
+  const scopes = Array.isArray(keyDoc.data.scopes) ? (keyDoc.data.scopes as unknown[]).map(String) : ["read"];
+  const createdBy = String(keyDoc.data.createdBy || "api-key");
+  const creatorEmail = String(keyDoc.data.createdByEmail || "api-key");
+  const creatorName = String(keyDoc.data.createdByName || "API key");
+  const userDoc = createdBy && !createdBy.startsWith("api-key") ? await getDoc(c.env, `users/${createdBy}`) : null;
+  const user: UserDoc = userDoc
+    ? (userDoc.data as unknown as UserDoc)
+    : { uid: createdBy, email: creatorEmail, name: creatorName, orgId, status: "active", createdAt: String(keyDoc.data.createdAt || nowIso()), updatedAt: nowIso() };
+  const canWrite = scopes.includes("crm.write") || scopes.includes("unlock");
+  const role: Role = canWrite ? "manager" : "viewer";
+  const member: MemberDoc = {
+    uid: createdBy,
+    email: creatorEmail,
+    name: creatorName,
+    role,
+    status: "active",
+    joinedAt: orgData.createdAt,
+  };
+  const caller: Caller = {
+    uid: createdBy,
+    email: creatorEmail,
+    emailVerified: true,
+    user: { ...user, orgId },
+    orgId,
+    org,
+    member,
+    role,
+    isPlatformAdmin: false,
+    isPlatformOwner: false,
+    platformRole: null,
+    unlimitedCredits: false,
+    supportAccess: false,
+    apiKeyId: String(keyDoc.data.keyId || ""),
+    apiKeyScopes: scopes,
+  };
+  c.set("caller", caller);
+  const now = nowIso();
+  void commit(c.env, [
+    updateWrite(c.env, `api_keys/${hash}`, { lastUsedAt: now }),
+    updateWrite(c.env, `orgs/${orgId}/api_keys/${caller.apiKeyId || "missing"}`, { lastUsedAt: now }),
+  ]).catch(() => undefined);
+  return caller;
+}
+
 export async function requireCaller(c: AppContext): Promise<Caller> {
   const cached = c.get("caller") as Caller | undefined;
   if (cached) return cached;
@@ -42,7 +103,11 @@ export async function requireCaller(c: AppContext): Promise<Caller> {
   if (!header.startsWith("Bearer ")) {
     throw new ApiError(401, "UNAUTHENTICATED", "Sign in to continue.");
   }
-  const token = await verifyIdToken(c.env, header.slice(7).trim());
+  const rawToken = header.slice(7).trim();
+  if (rawToken.startsWith("vb_live_")) {
+    return requireApiKeyCaller(c, rawToken);
+  }
+  const token = await verifyIdToken(c.env, rawToken);
   const uid = token.sub;
 
   let userDoc = await getDoc(c.env, `users/${uid}`);
@@ -82,6 +147,8 @@ export async function requireCaller(c: AppContext): Promise<Caller> {
   if (isPlatformAdmin) {
     const override = c.req.header("X-Support-Org");
     if (override && override !== orgId) {
+      // Every platform admin, including the Super Admin owner, needs an active
+      // grant. The audited /admin/view-as switch endpoint writes this grant.
       const grant = await getDoc(c.env, `orgs/${override}/support_grants/${uid}`);
       if (!grant || grant.data.revokedAt) {
         throw new ApiError(403, "NO_SUPPORT_GRANT", "No active support-access grant for this workspace.");

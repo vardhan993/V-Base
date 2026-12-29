@@ -144,6 +144,52 @@ export function DashboardPage() {
           </div>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            {me.org.planId === "free" && (
+              <Card className="p-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-slate-900">Free plan usage</h2>
+                  <Badge tone="green">Free plan</Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Remaining credits</p>
+                    <p className="mt-1 text-2xl font-black text-slate-900">{balance}</p>
+                    <p className="text-[11px] text-slate-400">of {me.platform.freePlan?.monthlyCredits ?? 20} monthly</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Monthly reset</p>
+                    <p className="mt-1 text-sm font-bold text-slate-800">
+                      {formatDate(new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + 1, 1)).toISOString())}
+                    </p>
+                    <p className="text-[11px] text-slate-400">Free credits renew each month</p>
+                  </div>
+                </div>
+                <ul className="mt-3 space-y-1.5 text-xs text-slate-500">
+                  <li>• {me.platform.freePlan?.searchLimitPerDay ?? 100} searches and {me.platform.freePlan?.unlockLimitPerDay ?? 25} unlocks per day</li>
+                  <li>• {me.org.seatLimit} team seats · basic CRM · upgrade prompts at limits</li>
+                </ul>
+                <Link to="/app/credits?tab=packages" className={buttonClasses("primary", "sm", "mt-4 w-full")}>Upgrade plan</Link>
+              </Card>
+            )}
+            <Card className="p-5">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Sparkles className="h-4 w-4 text-indigo-500" /> Suggested next steps</h2>
+              <p className="mt-1 text-xs text-slate-400">Rule-based suggestions from your workspace data. No external AI service is called.</p>
+              <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                {overview.counts.tasksOverdue > 0 && <li>• {overview.counts.tasksOverdue} overdue task(s): follow up today.</li>}
+                {(overview.leadsByStatus["New"] || 0) > 0 && <li>• {overview.leadsByStatus["New"]} new lead(s) need first contact.</li>}
+                {overview.openPipelineValue > 0 && <li>• Review {overview.counts.deals} open deal(s) and update next steps.</li>}
+                {overview.counts.unlocks === 0 && <li>• Unlock only the contact fields you need in Discover.</li>}
+                {overview.counts.leads === 0 && <li>• Create your first lead from an unlocked prospect.</li>}
+                {balance <= 5 && <li>• Credits are low: compare plans on the Credits page.</li>}
+                {overview.counts.tasksOverdue === 0 && (overview.leadsByStatus["New"] || 0) === 0 && overview.openPipelineValue === 0 && overview.counts.unlocks > 0 && balance > 5 && (
+                  <li>• Pipeline looks healthy. Add follow-up tasks from the Tasks page.</li>
+                )}
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link to="/app/tasks" className={buttonClasses("outline", "sm")}>Open tasks</Link>
+                <Link to="/app/leads" className={buttonClasses("outline", "sm")}>Open leads</Link>
+              </div>
+            </Card>
             <Card className="p-5 lg:col-span-2">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">Sales pipeline</h2>

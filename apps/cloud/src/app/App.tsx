@@ -30,6 +30,9 @@ const SupportTicketPage = lazy(() => import("@/pages/support").then((m) => ({ de
 const AdminPage = lazy(() => import("@/pages/admin").then((m) => ({ default: m.AdminPage })));
 const AdminReferralPage = lazy(() => import("@/pages/admin-referrals").then((m) => ({ default: m.AdminReferralPage })));
 const PartnerPage = lazy(() => import("@/pages/partner").then((m) => ({ default: m.PartnerPage })));
+const EnrichPage = lazy(() => import("@/pages/enrich").then((m) => ({ default: m.EnrichPage })));
+const AiAgentPage = lazy(() => import("@/pages/ai-agent").then((m) => ({ default: m.AiAgentPage })));
+const IntegrationsPage = lazy(() => import("@/pages/integrations").then((m) => ({ default: m.IntegrationsPage })));
 
 function ConfiguredOnly({ children }: { children: ReactNode }) {
   if (firebaseConfigured) return <>{children}</>;
@@ -143,6 +146,9 @@ export function App() {
           <Route path="quotes" element={<CrmListPage key="quotes" collection="quotes" />} />
           <Route path="campaigns" element={<CrmListPage key="campaigns" collection="campaigns" />} />
           <Route path="sequences" element={<CrmListPage key="sequences" collection="sequences" />} />
+          <Route path="enrich" element={<EnrichPage />} />
+          <Route path="ai-agent" element={<AiAgentPage />} />
+          <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="crm-tools" element={<CrmToolsPage />} />
           <Route path="search" element={<GlobalSearchPage />} />
           <Route path="pipeline" element={<PipelinePage />} />

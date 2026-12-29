@@ -16,10 +16,11 @@ import {
 import { withId, idOf } from "../lib/firebase";
 import { requireOrg } from "../lib/auth";
 import { checkAndCountUsage, rateLimit, requireModule, requirePermission, writeAudit } from "../lib/access";
-import { getConfig } from "../lib/config";
+import { CONTACT_FIELDS, getConfig } from "../lib/config";
 import { tokenize } from "../lib/mask";
-import { contactFromPrivate, projectPublicProspect } from "../lib/prospects";
-import { assertIdempotencyKey, unlockProspect } from "../lib/credits";
+import { availableFieldsOf, contactFromPrivate, projectPublicProspect, unlockedFieldsOf, type ContactField } from "../lib/prospects";
+import { assertIdempotencyKey, unlockProspect, unlockProspectFields } from "../lib/credits";
+import { dispatchWebhookEvent } from "../lib/webhooks";
 
 const app = new Hono<AppEnv>();
 
@@ -52,10 +53,27 @@ const SORTS: Record<string, { field: string; dir: "ASCENDING" | "DESCENDING" }> 
   updated: { field: "updatedAt", dir: "DESCENDING" },
 };
 
+function arrayContainsAny(fieldPath: string, values: string[]) {
+  return {
+    fieldFilter: {
+      field: { fieldPath },
+      op: "ARRAY_CONTAINS_ANY",
+      value: { arrayValue: { values: values.map((v) => ({ stringValue: v })) } },
+    },
+  };
+}
+
 function searchQuery(params: URLSearchParams, maxPageSize: number) {
   const where: unknown[] = [eq("active", true)];
   const q = (params.get("q") || "").trim().toLowerCase().slice(0, 100);
-  if (q) {
+  const tokensAny = (params.get("tokensAny") || "")
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t.length >= 2)
+    .slice(0, 10);
+  if (tokensAny.length > 0) {
+    where.push(arrayContainsAny("tokens", tokensAny));
+  } else if (q) {
     const tokens = tokenize(q).sort((a, b) => b.length - a.length);
     if (tokens.length > 0) where.push(arrayContains("tokens", tokens[0]));
   }
@@ -143,6 +161,7 @@ app.get("/prospects", async (c) => {
     total,
     hasMore: (page - 1) * pageSize + prospects.length < total,
     unlockCost: config.unlockCost,
+    fieldPrices: config.fieldPrices,
   });
 });
 
@@ -240,12 +259,20 @@ app.get("/prospects/:id", async (c) => {
   if (!pubDoc || pubDoc.data.active === false) throw new ApiError(404, "NOT_FOUND", "Prospect not found.");
   const prospect = projectPublicProspect(id, pubDoc.data, config);
   const unlockDoc = await getDoc(c.env, `orgs/${caller.orgId}/unlocks/${id}`);
+  const unlockedFields = unlockedFieldsOf(unlockDoc?.data);
   let contact = null;
   if (unlockDoc && (caller.role === "owner" || caller.role === "admin" || caller.role === "manager" || caller.role === "sales")) {
     const priv = await getDoc(c.env, `prospect_private/${id}`);
-    if (priv) contact = contactFromPrivate(priv.data);
+    if (priv) contact = contactFromPrivate(priv.data, unlockedFields);
   }
-  return c.json({ prospect, unlocked: Boolean(unlockDoc), contact });
+  return c.json({
+    prospect,
+    unlocked: Boolean(unlockDoc),
+    unlockedFields,
+    availableFields: availableFieldsOf(pubDoc.data),
+    fieldPrices: config.fieldPrices,
+    contact,
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -263,6 +290,31 @@ app.post("/prospects/:id/unlock", async (c) => {
   const key = assertIdempotencyKey(c.req.header("Idempotency-Key") || (body as Record<string, string>)?.idempotencyKey);
   await checkAndCountUsage(c.env, caller.org, "unlocks", config.unlockLimitPerDay, caller.unlimitedCredits);
   const outcome = await unlockProspect(c.env, caller, id, key);
+  if (!outcome.alreadyUnlocked) {
+    const prospect = outcome.prospect;
+    await dispatchWebhookEvent(c, caller.orgId, "prospect.unlocked", {
+      prospectId: id,
+      maskedName: prospect.maskedName,
+      company: prospect.company,
+      title: prospect.title,
+      industry: prospect.industry,
+      city: prospect.city,
+      country: prospect.country,
+      creditsCharged: outcome.charged,
+      unlockedFields: ["fullName", "email", "phone", "linkedin"],
+      unlockedBy: { id: caller.uid, email: caller.email },
+    });
+    if (outcome.contact?.email) {
+      await dispatchWebhookEvent(c, caller.orgId, "email.unlocked", {
+        prospectId: id,
+        maskedName: prospect.maskedName,
+        company: prospect.company,
+        email: outcome.contact.email,
+        creditsCharged: outcome.charged,
+        unlockedBy: { id: caller.uid, email: caller.email },
+      });
+    }
+  }
   return c.json({
     ok: true,
     alreadyUnlocked: outcome.alreadyUnlocked,
@@ -270,6 +322,61 @@ app.post("/prospects/:id/unlock", async (c) => {
     balance: outcome.balance,
     ledgerId: outcome.ledgerId,
     unlockCost: outcome.prospect.unlockCost,
+    prospect: outcome.prospect,
+    contact: outcome.contact,
+  });
+});
+
+// Field-by-field unlock: charge only selected fields, one atomic transaction.
+app.post("/prospects/:id/unlock-fields", async (c) => {
+  const caller = await requireOrg(c);
+  requirePermission(caller, "prospect.unlock");
+  await requireModule(c.env, "prospects");
+  const config = await getConfig(c.env);
+  rateLimit(`unlock:${caller.uid}`, 30, 60_000);
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { fields?: unknown; idempotencyKey?: string };
+  const key = assertIdempotencyKey(c.req.header("Idempotency-Key") || body?.idempotencyKey);
+  const fields = Array.isArray(body?.fields) ? (body.fields as string[]) : [];
+  const freePlanSearch = await checkAndCountUsage(c.env, caller.org, "unlocks", config.unlockLimitPerDay, caller.unlimitedCredits);
+  void freePlanSearch;
+  const outcome = await unlockProspectFields(c.env, caller, id, fields, key);
+  if (!outcome.alreadyUnlocked) {
+    const prospect = outcome.prospect;
+    await dispatchWebhookEvent(c, caller.orgId, "prospect.unlocked", {
+      prospectId: id,
+      maskedName: prospect.maskedName,
+      company: prospect.company,
+      title: prospect.title,
+      industry: prospect.industry,
+      city: prospect.city,
+      country: prospect.country,
+      creditsCharged: outcome.charged,
+      unlockedFields: outcome.unlockedFields,
+      newlyUnlockedFields: outcome.chargedFields,
+      unlockedBy: { id: caller.uid, email: caller.email },
+    });
+    if (outcome.chargedFields.includes("email") && outcome.contact?.email) {
+      await dispatchWebhookEvent(c, caller.orgId, "email.unlocked", {
+        prospectId: id,
+        maskedName: prospect.maskedName,
+        company: prospect.company,
+        email: outcome.contact.email,
+        creditsCharged: outcome.charged,
+        unlockedBy: { id: caller.uid, email: caller.email },
+      });
+    }
+  }
+  return c.json({
+    ok: true,
+    alreadyUnlocked: outcome.alreadyUnlocked,
+    charged: outcome.charged,
+    balance: outcome.balance,
+    ledgerId: outcome.ledgerId,
+    unlockCost: outcome.prospect.unlockCost,
+    unlockedFields: outcome.unlockedFields,
+    chargedFields: outcome.chargedFields,
+    fieldPrices: outcome.fieldPrices,
     prospect: outcome.prospect,
     contact: outcome.contact,
   });
@@ -299,6 +406,31 @@ app.post("/prospects/bulk-unlock", async (c) => {
       }
       const outcome = await unlockProspect(c.env, caller, id, `${body.idempotencyKey}:${id}`.slice(0, 128));
       balance = outcome.balance;
+      if (!outcome.alreadyUnlocked) {
+        const prospect = outcome.prospect;
+        await dispatchWebhookEvent(c, caller.orgId, "prospect.unlocked", {
+          prospectId: id,
+          maskedName: prospect.maskedName,
+          company: prospect.company,
+          title: prospect.title,
+          industry: prospect.industry,
+          city: prospect.city,
+          country: prospect.country,
+          creditsCharged: outcome.charged,
+          unlockedFields: ["fullName", "email", "phone", "linkedin"],
+          unlockedBy: { id: caller.uid, email: caller.email },
+        });
+        if (outcome.contact?.email) {
+          await dispatchWebhookEvent(c, caller.orgId, "email.unlocked", {
+            prospectId: id,
+            maskedName: prospect.maskedName,
+            company: prospect.company,
+            email: outcome.contact.email,
+            creditsCharged: outcome.charged,
+            unlockedBy: { id: caller.uid, email: caller.email },
+          });
+        }
+      }
       results.push({
         id,
         ok: true,
@@ -317,6 +449,8 @@ app.post("/prospects/bulk-unlock", async (c) => {
 });
 
 void z;
+void CONTACT_FIELDS;
+void (null as unknown as ContactField);
 
 // ---------------------------------------------------------------------------
 // Unlocked prospects
@@ -345,12 +479,14 @@ app.get("/unlocked", async (c) => {
     const [pubDoc, privDoc] = await Promise.all([getDoc(c.env, `prospects/${pid}`), getDoc(c.env, `prospect_private/${pid}`)]);
     if (!pubDoc) continue;
     const prospect = projectPublicProspect(pid, pubDoc.data, config);
-    const contact = privDoc ? contactFromPrivate(privDoc.data) : null;
+    const fields = unlockedFieldsOf(u);
+    const contact = privDoc ? contactFromPrivate(privDoc.data, fields) : null;
     const hay = `${prospect.maskedName} ${prospect.company} ${prospect.title} ${contact?.fullName || ""} ${contact?.email || ""} ${prospect.city} ${prospect.country}`.toLowerCase();
     if (q && !hay.includes(q)) continue;
     entries.push({
       prospectId: pid,
-      unlock: { unlockedAt: u.unlockedAt, credits: u.credits, userId: u.userId, userEmail: u.userEmail || "", ledgerId: u.ledgerId || "" },
+      unlock: { unlockedAt: u.unlockedAt, credits: u.credits, userId: u.userId, userEmail: u.userEmail || "", ledgerId: u.ledgerId || "", fields },
+      unlockedFields: fields,
       prospect,
       contact: showContact ? contact : null,
     });
@@ -379,8 +515,9 @@ app.get("/unlocked/export", async (c) => {
     const pid = String(d.data.prospectId || d.name.split("/").pop());
     const priv = await getDoc(c.env, `prospect_private/${pid}`);
     if (!priv) continue;
-    const contact = contactFromPrivate(priv.data);
-    rows.push({ ...contact, unlockedAt: d.data.unlockedAt, creditsCharged: d.data.credits, unlockedBy: d.data.userEmail || d.data.userId });
+    const fields = unlockedFieldsOf(d.data);
+    const contact = contactFromPrivate(priv.data, fields);
+    rows.push({ ...contact, unlockedFields: fields, unlockedAt: d.data.unlockedAt, creditsCharged: d.data.credits, unlockedBy: d.data.userEmail || d.data.userId });
   }
   await writeAudit(c.env, caller.orgId, caller, "unlocked.exported", "", { count: rows.length });
   return c.json({ rows, exportedAt: nowIso() });
@@ -395,7 +532,8 @@ app.post("/unlocked/:id/add-to-crm", async (c) => {
   if (!unlockDoc) throw new ApiError(403, "NOT_UNLOCKED", "Unlock this prospect before adding it to the CRM.");
   const priv = await getDoc(c.env, `prospect_private/${pid}`);
   if (!priv) throw new ApiError(404, "NOT_FOUND", "Prospect details are not available.");
-  const contact = contactFromPrivate(priv.data);
+  const unlockedFields = unlockedFieldsOf(unlockDoc.data);
+  const contact = contactFromPrivate(priv.data, unlockedFields);
   const existing = await runQuery(
     c.env,
     {
@@ -438,6 +576,7 @@ app.post("/unlocked/:id/add-to-crm", async (c) => {
   await writeAudit(c.env, caller.orgId, caller, "crm.contact_added_from_unlock", id, { prospectId: pid });
   const { tokens: _t, ...safe } = doc;
   void _t;
+  await dispatchWebhookEvent(c, caller.orgId, "contact.created", { recordId: id, collection: "contacts", source: "unlock", prospectId: pid, record: { ...safe, id } });
   return c.json({ ok: true, contact: { ...safe, id }, alreadyExists: false }, 201);
 });
 

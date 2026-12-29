@@ -1,6 +1,9 @@
-import type { PlatformConfig } from "./config";
-import { unlockCostFor } from "./config";
+import type { ContactField, PlatformConfig } from "./config";
+import { CONTACT_FIELDS, unlockCostFor } from "./config";
 import { maskEmail, maskLinkedIn, maskName, maskPhone, tokenize, phoneKey, completenessScore } from "./mask";
+
+export { CONTACT_FIELDS };
+export type { ContactField };
 
 export interface PublicProspect {
   id: string;
@@ -80,12 +83,47 @@ export function projectPublicProspect(id: string, data: Record<string, unknown>,
   };
 }
 
-export function contactFromPrivate(data: Record<string, unknown>): ContactDetails {
+const FIELD_TO_CONTACT_KEY: Record<ContactField, keyof ContactDetails> = {
+  fullName: "fullName",
+  email: "email",
+  phone: "phone",
+  linkedin: "linkedinUrl",
+};
+
+// Returns the contact fields released for an unlock. Legacy unlock documents
+// without a fields map mean every field was unlocked.
+export function unlockedFieldsOf(unlockData: Record<string, unknown> | null | undefined): ContactField[] {
+  if (!unlockData) return [];
+  const fields = unlockData.fields;
+  if (!fields || typeof fields !== "object") return [...CONTACT_FIELDS];
+  const map = fields as Record<string, unknown>;
+  return CONTACT_FIELDS.filter((f) => map[f] === true);
+}
+
+// Returns the fields that actually exist for a prospect (based on public flags).
+export function availableFieldsOf(pubData: Record<string, unknown>): ContactField[] {
+  const out: ContactField[] = [];
+  if (pubData.maskedName || pubData.hasName !== false) out.push("fullName");
+  if (pubData.hasEmail === true) out.push("email");
+  if (pubData.hasPhone === true) out.push("phone");
+  if (pubData.hasLinkedIn === true) out.push("linkedin");
+  return out;
+}
+
+export function allFieldsMap(): Record<ContactField, boolean> {
+  return { fullName: true, email: true, phone: true, linkedin: true };
+}
+
+// Projects only the unlocked fields. Locked fields are returned as empty strings.
+export function contactFromPrivate(data: Record<string, unknown>, allowedFields?: ContactField[]): ContactDetails {
+  const allowed = allowedFields ? new Set<ContactField>(allowedFields) : null;
+  const pick = (field: ContactField, raw: unknown) => (allowed && !allowed.has(field) ? "" : String(raw || ""));
+  void FIELD_TO_CONTACT_KEY;
   return {
-    fullName: String(data.fullName || ""),
-    email: String(data.email || ""),
-    phone: String(data.phone || ""),
-    linkedinUrl: String(data.linkedinUrl || ""),
+    fullName: pick("fullName", data.fullName),
+    email: pick("email", data.email),
+    phone: pick("phone", data.phone),
+    linkedinUrl: pick("linkedin", data.linkedinUrl),
     title: String(data.title || ""),
     company: String(data.company || ""),
     domain: String(data.domain || ""),

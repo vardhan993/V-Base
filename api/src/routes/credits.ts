@@ -6,7 +6,7 @@ import { commit, createWrite, getDoc, listCollection } from "../lib/firebase";
 import { withId } from "../lib/firebase";
 import { requireOrg } from "../lib/auth";
 import { rateLimit, requireModule, requirePermission, writeAudit } from "../lib/access";
-import { getConfig } from "../lib/config";
+import { fieldPriceFor, getConfig, nextMonthlyResetIso } from "../lib/config";
 import { getWallet } from "../lib/credits";
 
 const app = new Hono<AppEnv>();
@@ -21,9 +21,21 @@ app.get("/credits", async (c) => {
     .map((d) => (withId(d)))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     .slice(0, 10);
+  const fieldPrices = {
+    fullName: fieldPriceFor(config, "fullName"),
+    email: fieldPriceFor(config, "email"),
+    phone: fieldPriceFor(config, "phone"),
+    linkedin: fieldPriceFor(config, "linkedin"),
+  };
+  const isFree = caller.org.planId === "free";
   return c.json({
     wallet,
     unlockCost: config.unlockCost,
+    fieldPrices,
+    freePlan: config.freePlan,
+    isFreePlan: isFree,
+    monthlyResetAt: nextMonthlyResetIso(),
+    monthlyCreditsGranted: isFree ? config.starterCredits : 0,
     lowBalanceThreshold: Math.max(10, config.unlockCost * 3),
     packages: config.packages.filter((p) => p.active !== false),
     recentLedger: entries,

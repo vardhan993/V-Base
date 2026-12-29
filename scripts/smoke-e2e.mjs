@@ -836,12 +836,12 @@ async function runApiFlow() {
     const me = expectStatus(await api("GET", "/me", { token: adminUser.idToken, headers: { "X-Support-Org": orgA } }), 200, "admin with support grant");
     assert(me.org?.id === orgA, "support access opened the wrong workspace");
     assert(me.member?.supportAccess === true && me.isPlatformAdmin === true, "support access flags are missing");
-    expectError(
+    const overviewDuringSupport = expectStatus(
       await api("GET", "/admin/overview", { token: adminUser.idToken, headers: { "X-Support-Org": orgA } }),
-      403,
-      "FORBIDDEN",
-      "admin endpoint during support access"
+      200,
+      "admin endpoint during owner support access"
     );
+    assert(overviewDuringSupport.stats && Array.isArray(overviewDuringSupport.orgs), "owner lost platform admin access while viewing a workspace");
     expectStatus(await api("DELETE", `/admin/orgs/${orgA}/support-grants`, { token: adminUser.idToken }), 200, "revoke support grant");
     expectError(
       await api("GET", "/me", { token: adminUser.idToken, headers: { "X-Support-Org": orgA } }),

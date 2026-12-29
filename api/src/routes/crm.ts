@@ -17,6 +17,7 @@ import {
 import { requireOrg } from "../lib/auth";
 import { rateLimit, requireModule, requirePermission, writeAudit } from "../lib/access";
 import { tokenize, phoneKey } from "../lib/mask";
+import { dispatchWebhookEvent, type WebhookEvent } from "../lib/webhooks";
 
 const app = new Hono<AppEnv>();
 
@@ -484,6 +485,8 @@ app.get("/crm/:collection", async (c) => {
     const tokens = tokenize(q).sort((a, b) => b.length - a.length);
     if (tokens.length) where.push(arrayContainsFilter("tokens", tokens[0]));
   }
+  const archivedView = url.searchParams.get("archived") === "true";
+  if (archivedView) where.push(eqFilter("archived", true));
   const overdue = url.searchParams.get("overdue");
   if (overdue === "true" && name === "tasks") {
     where.push(eqFilter("status", "open"));
@@ -509,18 +512,22 @@ app.get("/crm/:collection", async (c) => {
       throw err;
     }
   }
+  // Legacy records have no archived field, so active views filter them in memory.
+  if (!archivedView) rows = rows.filter((r) => r.data.archived !== true);
   let total = 0;
   try {
     total = await runCount(c.env, { from: [{ collectionId: name }], ...(compositeWhere ? { where: compositeWhere } : {}) }, parent);
   } catch {
     total = rows.length;
   }
+  if (!archivedView && total > rows.length && page === 1 && rows.length < pageSize) total = rows.length;
   return c.json({
     items: rows.map((r) => sanitizeOut(caller, name, r.id, r.data)),
     page,
     pageSize,
     total,
-    hasMore: (page - 1) * pageSize + rows.length < total,
+    archived: archivedView,
+    hasMore: archivedView ? (page - 1) * pageSize + rows.length < total : rows.length === pageSize,
   });
 });
 
@@ -642,6 +649,28 @@ app.post("/crm/:collection", async (c) => {
 
   await commit(c.env, writes);
   await writeAudit(c.env, caller.orgId, caller, `crm.${name}.created`, id);
+  const createdEventByCollection: Partial<Record<CollectionName, WebhookEvent>> = {
+    contacts: "contact.created",
+    companies: "company.created",
+    leads: "lead.created",
+    opportunities: "opportunity.created",
+  };
+  const createdEvent = createdEventByCollection[name as CollectionName];
+  if (createdEvent) {
+    const safe = sanitizeOut(caller, name, id, stored);
+    await dispatchWebhookEvent(c, caller.orgId, createdEvent, { recordId: id, collection: name, record: safe });
+    if (name === "opportunities" && String(input.stage || "") === "Won") {
+      await dispatchWebhookEvent(c, caller.orgId, "opportunity.won", {
+        opportunityId: id,
+        name: safe.name,
+        company: safe.company,
+        value: safe.value,
+        currency: safe.currency,
+        stage: safe.stage,
+        ownerId: safe.ownerId,
+      });
+    }
+  }
   return c.json({ ok: true, id, item: sanitizeOut(caller, name, id, stored), ...(followUpTaskId ? { followUpTaskId } : {}) }, 201);
 });
 
@@ -739,6 +768,25 @@ app.patch("/crm/:collection/:id", async (c) => {
     await commit(c.env, autoWrites);
   }
   await writeAudit(c.env, caller.orgId, caller, `crm.${name}.updated`, id, { fields: Object.keys(patch) });
+  if (name === "opportunities" && typeof patch.stage === "string" && patch.stage !== existing.data.stage) {
+    const previousStage = String(existing.data.stage || "");
+    const stagePayload = {
+      opportunityId: id,
+      name: merged.name,
+      company: merged.company,
+      value: merged.value,
+      currency: merged.currency,
+      previousStage,
+      stage: patch.stage,
+      ownerId: merged.ownerId,
+      updatedBy: { id: caller.uid, email: caller.email },
+    };
+    if (patch.stage === "Won" && previousStage !== "Won") {
+      await dispatchWebhookEvent(c, caller.orgId, "opportunity.won", stagePayload);
+    } else if (patch.stage === "Lost" && previousStage !== "Lost") {
+      await dispatchWebhookEvent(c, caller.orgId, "opportunity.lost", stagePayload);
+    }
+  }
   return c.json({ ok: true, item: sanitizeOut(caller, name, id, stored) });
 });
 
@@ -748,8 +796,57 @@ app.delete("/crm/:collection/:id", async (c) => {
   const name = c.req.param("collection");
   getDef(name);
   const id = c.req.param("id");
+  if (caller.role !== "owner" && caller.role !== "admin") {
+    throw new ApiError(403, "FORBIDDEN", "Only workspace owners and administrators can permanently delete records. Archive the record instead.");
+  }
   await deleteDoc(c.env, `orgs/${caller.orgId}/${name}/${id}`);
   await writeAudit(c.env, caller.orgId, caller, `crm.${name}.deleted`, id);
+  return c.json({ ok: true });
+});
+
+app.post("/crm/:collection/:id/archive", async (c) => {
+  const caller = await requireOrg(c);
+  requirePermission(caller, "crm.write");
+  const name = c.req.param("collection");
+  getDef(name);
+  const id = c.req.param("id");
+  const body = z.object({ reason: z.string().trim().max(300).optional().default("") }).parse(await c.req.json().catch(() => ({})));
+  const doc = await getDoc(c.env, `orgs/${caller.orgId}/${name}/${id}`);
+  if (!doc) throw new ApiError(404, "NOT_FOUND", "Record not found.");
+  const now = nowIso();
+  await commit(c.env, [
+    updateWrite(c.env, `orgs/${caller.orgId}/${name}/${id}`, {
+      archived: true,
+      archivedAt: now,
+      archivedBy: caller.uid,
+      archivedByName: caller.user.name,
+      archiveReason: body.reason,
+      updatedAt: now,
+    }),
+  ]);
+  await writeAudit(c.env, caller.orgId, caller, `crm.${name}.archived`, id, { reason: body.reason });
+  return c.json({ ok: true });
+});
+
+app.post("/crm/:collection/:id/restore", async (c) => {
+  const caller = await requireOrg(c);
+  requirePermission(caller, "crm.write");
+  const name = c.req.param("collection");
+  getDef(name);
+  const id = c.req.param("id");
+  const doc = await getDoc(c.env, `orgs/${caller.orgId}/${name}/${id}`);
+  if (!doc) throw new ApiError(404, "NOT_FOUND", "Record not found.");
+  await commit(c.env, [
+    updateWrite(c.env, `orgs/${caller.orgId}/${name}/${id}`, {
+      archived: false,
+      archivedAt: "",
+      archivedBy: "",
+      archivedByName: "",
+      archiveReason: "",
+      updatedAt: nowIso(),
+    }),
+  ]);
+  await writeAudit(c.env, caller.orgId, caller, `crm.${name}.restored`, id);
   return c.json({ ok: true });
 });
 

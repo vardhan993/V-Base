@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  Bot,
   Briefcase,
   Building2,
   Check,
@@ -16,6 +17,7 @@ import {
   Save,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Unlock,
   UserCheck,
@@ -26,7 +28,7 @@ import { buildUnlockRequest } from "@/lib/unlock-request";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Skeleton, buttonClasses, statusTone } from "@/components/ui";
-import type { ContactDetails, Prospect } from "@/lib/types";
+import type { ContactDetails, ContactField, FieldPrices, Prospect } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
 
@@ -37,6 +39,7 @@ interface SearchResponse {
   total: number;
   hasMore: boolean;
   unlockCost: number;
+  fieldPrices?: FieldPrices;
 }
 
 interface UnlockResponse {
@@ -46,7 +49,19 @@ interface UnlockResponse {
   balance: number;
   prospect: Prospect;
   contact: ContactDetails | null;
+  unlockedFields?: ContactField[];
+  chargedFields?: ContactField[];
+  fieldPrices?: FieldPrices;
 }
+
+const FIELD_ORDER: ContactField[] = ["fullName", "email", "phone", "linkedin"];
+const FIELD_LABELS: Record<ContactField, string> = { fullName: "Contact name", email: "Business email", phone: "Phone number", linkedin: "LinkedIn profile" };
+const FIELD_ICONS: Record<ContactField, React.ReactNode> = {
+  fullName: <UserCheck className="h-3.5 w-3.5" />,
+  email: <Mail className="h-3.5 w-3.5" />,
+  phone: <Phone className="h-3.5 w-3.5" />,
+  linkedin: <Link2 className="h-3.5 w-3.5" />,
+};
 
 const QUICK_FILTERS = [
   { key: "hasEmail", label: "Has email" },
@@ -70,6 +85,8 @@ function ProspectCard({
   selected,
   onSelect,
   unlockedContact,
+  unlockedFields,
+  fieldPrices,
   unlocking,
   onUnlock,
   onAddToCrm,
@@ -80,13 +97,18 @@ function ProspectCard({
   selected: boolean;
   onSelect: (checked: boolean) => void;
   unlockedContact?: ContactDetails | null;
+  unlockedFields?: ContactField[];
+  fieldPrices: FieldPrices;
   unlocking: boolean;
   onUnlock: () => void;
   onAddToCrm?: () => void;
   addedToCrm?: boolean;
   onOpen: () => void;
 }) {
-  const unlocked = Boolean(unlockedContact);
+  const fields = unlockedFields || [];
+  const unlocked = Boolean(unlockedContact) || fields.length > 0;
+  const allUnlocked = fields.length >= FIELD_ORDER.length;
+  const minPrice = Math.min(...FIELD_ORDER.map((f) => fieldPrices[f] ?? 0));
   return (
     <Card className={cn("flex flex-col p-4 transition-shadow hover:shadow-md", selected && "ring-2 ring-indigo-500/40")}>
       <div className="flex items-start gap-3">
@@ -110,44 +132,52 @@ function ProspectCard({
             {prospect.domain && <span className="inline-flex items-center gap-1"><Globe className="h-3 w-3" /> {prospect.domain}</span>}
           </div>
         </div>
-        {unlocked ? (
+        {allUnlocked ? (
           <Badge tone="green"><Check className="h-3 w-3" /> Unlocked</Badge>
+        ) : unlocked ? (
+          <Badge tone="indigo">{fields.length}/{FIELD_ORDER.length} fields</Badge>
         ) : (
-          <Badge tone="indigo">{prospect.unlockCost} credits</Badge>
+          <Badge tone="indigo">from {minPrice} credits</Badge>
         )}
       </div>
 
       <div className="mt-3 grid gap-1.5 rounded-xl bg-slate-50 p-3 text-xs">
-        {unlocked && unlockedContact ? (
-          <>
-            {unlockedContact.email && (
-              <a href={`mailto:${unlockedContact.email}`} className="flex items-center gap-2 text-slate-700 hover:text-indigo-700"><Mail className="h-3.5 w-3.5 text-slate-400" /> {unlockedContact.email}</a>
-            )}
-            {unlockedContact.phone && (
-              <a href={`tel:${unlockedContact.phone}`} className="flex items-center gap-2 text-slate-700 hover:text-indigo-700"><Phone className="h-3.5 w-3.5 text-slate-400" /> {unlockedContact.phone}</a>
-            )}
-            {unlockedContact.linkedinUrl && (
-              <a href={unlockedContact.linkedinUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2 truncate text-slate-700 hover:text-indigo-700"><Link2 className="h-3.5 w-3.5 text-slate-400" /> {unlockedContact.linkedinUrl}</a>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="flex items-center gap-2 text-slate-600">
-              <Mail className="h-3.5 w-3.5 text-slate-400" />
-              {prospect.hasEmail ? <span className="font-mono">{prospect.emailMasked}</span> : <span className="text-slate-400">Email not available</span>}
-              {prospect.hasEmail && <Badge tone="green" className="ml-auto">Available</Badge>}
-            </p>
-            <p className="flex items-center gap-2 text-slate-600">
-              <Phone className="h-3.5 w-3.5 text-slate-400" />
-              {prospect.hasPhone ? <span className="font-mono">{prospect.phoneMasked}</span> : <span className="text-slate-400">Phone not available</span>}
-              {prospect.hasPhone && <Badge tone="green" className="ml-auto">Available</Badge>}
-            </p>
-            <p className="flex items-center gap-2 text-slate-600">
-              <Link2 className="h-3.5 w-3.5 text-slate-400" />
-              {prospect.hasLinkedIn ? <span className="truncate font-mono">{prospect.linkedinMasked}</span> : <span className="text-slate-400">LinkedIn not available</span>}
-            </p>
-          </>
-        )}
+        <p className="flex items-center gap-2 text-slate-600">
+          <UserCheck className="h-3.5 w-3.5 text-slate-400" />
+          {fields.includes("fullName") && unlockedContact?.fullName ? (
+            <span className="font-semibold">{unlockedContact.fullName}</span>
+          ) : (
+            <span className="font-mono">{prospect.maskedName || "Not available"}</span>
+          )}
+          {!fields.includes("fullName") && <Badge tone="indigo" className="ml-auto">{fieldPrices.fullName} cr</Badge>}
+        </p>
+        <p className="flex items-center gap-2 text-slate-600">
+          <Mail className="h-3.5 w-3.5 text-slate-400" />
+          {fields.includes("email") && unlockedContact?.email ? (
+            <a href={`mailto:${unlockedContact.email}`} className="truncate hover:text-indigo-700">{unlockedContact.email}</a>
+          ) : (
+            <span className="font-mono">{prospect.hasEmail ? prospect.emailMasked : "Not available"}</span>
+          )}
+          {prospect.hasEmail && !fields.includes("email") && <Badge tone="indigo" className="ml-auto">{fieldPrices.email} cr</Badge>}
+        </p>
+        <p className="flex items-center gap-2 text-slate-600">
+          <Phone className="h-3.5 w-3.5 text-slate-400" />
+          {fields.includes("phone") && unlockedContact?.phone ? (
+            <a href={`tel:${unlockedContact.phone}`} className="truncate hover:text-indigo-700">{unlockedContact.phone}</a>
+          ) : (
+            <span className="font-mono">{prospect.hasPhone ? prospect.phoneMasked : "Not available"}</span>
+          )}
+          {prospect.hasPhone && !fields.includes("phone") && <Badge tone="indigo" className="ml-auto">{fieldPrices.phone} cr</Badge>}
+        </p>
+        <p className="flex items-center gap-2 text-slate-600">
+          <Link2 className="h-3.5 w-3.5 text-slate-400" />
+          {fields.includes("linkedin") && unlockedContact?.linkedinUrl ? (
+            <a href={unlockedContact.linkedinUrl} target="_blank" rel="noreferrer" className="truncate hover:text-indigo-700">{unlockedContact.linkedinUrl}</a>
+          ) : (
+            <span className="truncate font-mono">{prospect.hasLinkedIn ? prospect.linkedinMasked : "Not available"}</span>
+          )}
+          {prospect.hasLinkedIn && !fields.includes("linkedin") && <Badge tone="indigo" className="ml-auto">{fieldPrices.linkedin} cr</Badge>}
+        </p>
       </div>
 
       <div className="mt-3 space-y-2">
@@ -167,18 +197,15 @@ function ProspectCard({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {unlocked ? (
-          <>
-            {onAddToCrm && (
-              <Button size="sm" variant={addedToCrm ? "outline" : "primary"} onClick={onAddToCrm} disabled={addedToCrm}>
-                {addedToCrm ? <><Check className="h-3.5 w-3.5" /> In CRM</> : <><UserCheck className="h-3.5 w-3.5" /> Add to CRM</>}
-              </Button>
-            )}
-            <Link to="/app/unlocked" className={buttonClasses("outline", "sm")}>Open unlocked list</Link>
-          </>
-        ) : (
-          <Button size="sm" className="flex-1" loading={unlocking} onClick={onUnlock}>
-            <Unlock className="h-3.5 w-3.5" /> Unlock Contact — {prospect.unlockCost} Credits
+        {unlocked && onAddToCrm && (
+          <Button size="sm" variant={addedToCrm ? "outline" : "primary"} onClick={onAddToCrm} disabled={addedToCrm}>
+            {addedToCrm ? <><Check className="h-3.5 w-3.5" /> In CRM</> : <><UserCheck className="h-3.5 w-3.5" /> Add to CRM</>}
+          </Button>
+        )}
+        {unlocked && <Link to="/app/unlocked" className={buttonClasses("outline", "sm")}>Unlocked list</Link>}
+        {!allUnlocked && (
+          <Button size="sm" variant={unlocked ? "outline" : "primary"} className={unlocked ? "" : "flex-1"} loading={unlocking} onClick={onUnlock}>
+            <Unlock className="h-3.5 w-3.5" /> {unlocked ? "Unlock more fields" : `Unlock fields — from ${minPrice} credits`}
           </Button>
         )}
       </div>
@@ -195,14 +222,21 @@ export function ProspectsPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [unlockedMap, setUnlockedMap] = useState<Record<string, ContactDetails>>({});
+  const [unlockedFieldsMap, setUnlockedFieldsMap] = useState<Record<string, ContactField[]>>({});
   const [addedMap, setAddedMap] = useState<Record<string, boolean>>({});
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
+  const [unlockTarget, setUnlockTarget] = useState<Prospect | null>(null);
+  const [selectedFields, setSelectedFields] = useState<ContactField[]>([]);
+  const [unlockBusy, setUnlockBusy] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [creditModal, setCreditModal] = useState<{ required: number; balance: number } | null>(null);
   const [detail, setDetail] = useState<Prospect | null>(null);
   const [saved, setSaved] = useState<Array<{ id: string; name: string; params: string }>>([]);
   const [saveName, setSaveName] = useState("");
   const [saveOpen, setSaveOpen] = useState(false);
+  const [buyerPrompt, setBuyerPrompt] = useState("");
+  const [buyerBusy, setBuyerBusy] = useState(false);
+  const [buyerResult, setBuyerResult] = useState<{ summary: string; unsupported: string[]; notes: string[]; total: number; engine: string } | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
 
   const query = params.get("q") || "";
@@ -223,7 +257,7 @@ export function ProspectsPage() {
 
   const apiQuery = useMemo(() => {
     const qs = new URLSearchParams();
-    for (const key of ["q", "industry", "country", "city", "state", "company", "domain", "seniority", "department", "hasEmail", "hasPhone", "hasLinkedIn", "source", "verification", "tag", "category", "minCompleteness", "sort", "page", "pageSize"]) {
+    for (const key of ["q", "tokensAny", "industry", "country", "city", "state", "company", "domain", "seniority", "department", "hasEmail", "hasPhone", "hasLinkedIn", "source", "verification", "tag", "category", "minCompleteness", "sort", "page", "pageSize"]) {
       const v = params.get(key);
       if (v) qs.set(key, v);
     }
@@ -262,28 +296,34 @@ export function ProspectsPage() {
     const openId = params.get("open");
     if (!openId) return;
     api
-      .get<{ prospect: Prospect; unlocked: boolean; contact: ContactDetails | null }>(`/prospects/${openId}`)
+      .get<{ prospect: Prospect; unlocked: boolean; contact: ContactDetails | null; unlockedFields?: ContactField[] }>(`/prospects/${openId}`)
       .then((r) => {
         setDetail(r.prospect);
-        if (r.unlocked && r.contact) setUnlockedMap((m) => ({ ...m, [openId]: r.contact as ContactDetails }));
+        if (r.unlocked && r.contact) {
+          setUnlockedMap((m) => ({ ...m, [openId]: r.contact as ContactDetails }));
+          setUnlockedFieldsMap((m) => ({ ...m, [openId]: r.unlockedFields || [] }));
+        }
       })
       .catch(() => undefined);
   }, [params]);
 
-  // Mark prospects already unlocked by this workspace.
+  // Mark prospects already unlocked by this workspace and remember which fields are open.
   useEffect(() => {
     if (data?.prospects?.length) {
       const toCheck = data.prospects.filter((p) => !unlockedMap[p.id]).slice(0, 12);
       void Promise.all(
         toCheck.map((p) =>
           api
-            .get<{ prospect: Prospect; unlocked: boolean; contact: ContactDetails | null }>(`/prospects/${p.id}`)
-            .then((r) => (r.unlocked && r.contact ? { id: p.id, contact: r.contact } : null))
+            .get<{ prospect: Prospect; unlocked: boolean; contact: ContactDetails | null; unlockedFields?: ContactField[] }>(`/prospects/${p.id}`)
+            .then((r) => (r.unlocked && r.contact ? { id: p.id, contact: r.contact, fields: r.unlockedFields || [] } : null))
             .catch(() => null)
         )
       ).then((results) => {
-        const found = results.filter(Boolean) as Array<{ id: string; contact: ContactDetails }>;
-        if (found.length) setUnlockedMap((m) => ({ ...m, ...Object.fromEntries(found.map((f) => [f.id, f.contact])) }));
+        const found = results.filter(Boolean) as Array<{ id: string; contact: ContactDetails; fields: ContactField[] }>;
+        if (found.length) {
+          setUnlockedMap((m) => ({ ...m, ...Object.fromEntries(found.map((f) => [f.id, f.contact])) }));
+          setUnlockedFieldsMap((m) => ({ ...m, ...Object.fromEntries(found.map((f) => [f.id, f.fields])) }));
+        }
       });
     }
   }, [data]);
@@ -291,27 +331,62 @@ export function ProspectsPage() {
   const canUnlock = me?.role !== "viewer" && me?.role !== null;
   const canBulk = canUnlock && Boolean(me?.org?.bulkUnlockAllowed) && me?.platform.modules.bulkUnlock !== false;
   const balance = me?.wallet?.balance ?? me?.org?.creditBalance ?? 0;
+  const fieldPrices: FieldPrices = data?.fieldPrices || me?.platform?.fieldPrices || { fullName: 1, email: 2, phone: 3, linkedin: 1 };
 
-  const unlock = async (p: Prospect) => {
+  const fieldsFor = (p: Prospect): ContactField[] => {
+    const out: ContactField[] = ["fullName"];
+    if (p.hasEmail) out.push("email");
+    if (p.hasPhone) out.push("phone");
+    if (p.hasLinkedIn) out.push("linkedin");
+    return out;
+  };
+  const openUnlock = (p: Prospect) => {
+    const already = unlockedFieldsMap[p.id] || [];
+    const remaining = fieldsFor(p).filter((f) => !already.includes(f));
+    setUnlockTarget(p);
+    setSelectedFields(remaining.length ? [remaining[0]] : []);
+  };
+  const toggleField = (f: ContactField) => {
+    setSelectedFields((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
+  };
+  const selectedTotal = selectedFields.reduce((sum, f) => sum + (fieldPrices[f] ?? 0), 0);
+  const confirmUnlock = async () => {
+    if (!unlockTarget || selectedFields.length === 0) return;
+    const p = unlockTarget;
     const key = makeIdempotencyKey("unlock");
+    setUnlockBusy(true);
     setUnlockingId(p.id);
     try {
-      const req = buildUnlockRequest(p.id, key);
-      const res = await api.post<UnlockResponse>(req.path, req.body, req.headers);
+      const res = await api.post<UnlockResponse>(
+        `/prospects/${p.id}/unlock-fields`,
+        { fields: selectedFields },
+        { "Idempotency-Key": key }
+      );
       if (res.contact) setUnlockedMap((m) => ({ ...m, [p.id]: res.contact as ContactDetails }));
-      toast(res.alreadyUnlocked ? "Already unlocked for your workspace. No credits charged." : `Contact unlocked for ${res.charged} credits.`, "success");
+      if (res.unlockedFields) setUnlockedFieldsMap((m) => ({ ...m, [p.id]: res.unlockedFields as ContactField[] }));
+      toast(
+        res.alreadyUnlocked
+          ? "These fields were already unlocked for your workspace. No credits charged."
+          : `Unlocked ${res.chargedFields?.join(", ") || "fields"} for ${res.charged} credits.`,
+        "success"
+      );
+      setUnlockTarget(null);
+      setDetail(null);
       await refreshMe();
     } catch (err) {
       if (err instanceof ApiError && err.code === "INSUFFICIENT_CREDITS") {
         const details = (err.details || {}) as { required?: number; balance?: number };
-        setCreditModal({ required: details.required ?? p.unlockCost, balance: details.balance ?? balance });
+        setUnlockTarget(null);
+        setCreditModal({ required: details.required ?? selectedTotal, balance: details.balance ?? balance });
       } else {
         toast(err instanceof Error ? err.message : "Unlock failed.", "error");
       }
     } finally {
+      setUnlockBusy(false);
       setUnlockingId(null);
     }
   };
+  void buildUnlockRequest;
   const bulkUnlock = async () => {
     if (selected.length === 0) return;
     setBulkBusy(true);
@@ -331,6 +406,7 @@ export function ProspectsPage() {
         } else failed += 1;
       }
       setUnlockedMap((m) => ({ ...m, ...map }));
+      setUnlockedFieldsMap((m) => ({ ...m, ...Object.fromEntries(Object.keys(map).map((id) => [id, [...FIELD_ORDER]])) }));
       setSelected([]);
       toast(`Bulk unlock finished: ${ok} unlocked${failed ? `, ${failed} failed` : ""}.`, failed ? "info" : "success");
       await refreshMe();
@@ -369,6 +445,36 @@ export function ProspectsPage() {
     setParams(new URLSearchParams(s.params), { replace: true });
   };
 
+  const parseBuyer = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!buyerPrompt.trim()) return;
+    setBuyerBusy(true);
+    try {
+      const res = await api.post<{
+        engine: string;
+        filters: Record<string, string | boolean | undefined>;
+        tokensAny: string[];
+        summary: string;
+        unsupported: string[];
+        notes: string[];
+        query: string;
+        preview: { total: number; fallback: boolean };
+      }>("/ai/parse-buyer", { description: buyerPrompt });
+      setBuyerResult({ summary: res.summary, unsupported: res.unsupported || [], notes: res.notes || [], total: res.preview?.total ?? 0, engine: res.engine });
+      const next = new URLSearchParams();
+      for (const [k, v] of Object.entries(res.filters || {})) {
+        if (v !== undefined && v !== "" && v !== false) next.set(k, String(v));
+      }
+      if (res.tokensAny?.length) next.set("tokensAny", res.tokensAny.join(","));
+      setParams(next, { replace: true });
+      toast(`${res.preview?.total ?? 0} masked prospects match. Filters applied.`, "info");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not parse the buyer description.", "error");
+    } finally {
+      setBuyerBusy(false);
+    }
+  };
+
   const activeFilterCount = ["industry", "country", "city", "state", "company", "domain", "seniority", "department", "source", "verification", "tag", "category", "minCompleteness"].filter((k) => params.get(k)).length;
 
   return (
@@ -385,6 +491,29 @@ export function ProspectsPage() {
           <Button variant="outline" onClick={() => setShowFilters((s) => !s)}><SlidersHorizontal className="h-4 w-4" /> Filters {activeFilterCount > 0 && <Badge tone="indigo">{activeFilterCount}</Badge>}</Button>
         </div>
       </div>
+
+      <Card className="mb-4 p-3">
+        <form onSubmit={parseBuyer} className="flex flex-wrap items-center gap-2">
+          <Bot className="ml-1 h-4 w-4 text-indigo-500" />
+          <Input
+            value={buyerPrompt}
+            onChange={(e) => setBuyerPrompt(e.target.value)}
+            placeholder='Describe your ideal buyer, e.g. "SaaS companies in the United States with CEOs and CTOs"'
+            className="min-w-[240px] flex-1"
+            aria-label="Describe your ideal buyer"
+          />
+          <Button type="submit" loading={buyerBusy} disabled={!buyerPrompt.trim()}>
+            <Sparkles className="h-4 w-4" /> Parse buyer
+          </Button>
+        </form>
+        {buyerResult && (
+          <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-xs text-slate-500">
+            <p className="font-semibold text-slate-700">{buyerResult.summary} · {buyerResult.total} masked matches</p>
+            {buyerResult.unsupported.map((u) => <p key={u} className="text-amber-600">{u}</p>)}
+            <p className="text-slate-400">Rule-based parsing only. No external AI model is configured. You can edit or clear any filter.</p>
+          </div>
+        )}
+      </Card>
 
       <Card className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -532,8 +661,10 @@ export function ProspectsPage() {
               selected={selected.includes(p.id)}
               onSelect={(checked) => setSelected((prev) => (checked ? [...prev, p.id] : prev.filter((x) => x !== p.id)))}
               unlockedContact={unlockedMap[p.id]}
+              unlockedFields={unlockedFieldsMap[p.id] || []}
+              fieldPrices={fieldPrices}
               unlocking={unlockingId === p.id}
-              onUnlock={() => void unlock(p)}
+              onUnlock={() => openUnlock(p)}
               onAddToCrm={() => void addToCrm(p.id)}
               addedToCrm={Boolean(addedMap[p.id])}
               onOpen={() => setDetail(p)}
@@ -568,28 +699,42 @@ export function ProspectsPage() {
               <div><p className="text-[11px] font-semibold uppercase text-slate-400">Verification</p><Badge tone={statusTone(detail.verificationStatus)}>{detail.verificationStatus}</Badge></div>
               <div><p className="text-[11px] font-semibold uppercase text-slate-400">Completeness</p><CompletenessBar value={detail.completeness} /></div>
             </div>
-            {unlockedMap[detail.id] ? (
-              <div className="space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
-                <p className="font-semibold text-emerald-900">Unlocked contact details</p>
-                <p>{unlockedMap[detail.id].email || "No email"}</p>
-                <p>{unlockedMap[detail.id].phone || "No phone"}</p>
-                <p className="break-all">{unlockedMap[detail.id].linkedinUrl || "No LinkedIn"}</p>
-              </div>
+            <div className="grid gap-2 text-sm">
+              {FIELD_ORDER.filter((f) => fieldsFor(detail).includes(f)).map((f) => {
+                const open = (unlockedFieldsMap[detail.id] || []).includes(f);
+                const c = unlockedMap[detail.id];
+                const value =
+                  f === "fullName"
+                    ? open && c?.fullName
+                      ? c.fullName
+                      : detail.maskedName
+                    : f === "email"
+                      ? open && c?.email
+                        ? c.email
+                        : detail.emailMasked
+                      : f === "phone"
+                        ? open && c?.phone
+                          ? c.phone
+                          : detail.phoneMasked
+                        : open && c?.linkedinUrl
+                          ? c.linkedinUrl
+                          : detail.linkedinMasked;
+                return (
+                  <p key={f} className="flex items-center gap-2">
+                    {open ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Lock className="h-3.5 w-3.5 text-slate-400" />}
+                    <span className="text-slate-500">{FIELD_LABELS[f]}:</span>
+                    <span className={open ? "break-all font-medium text-slate-800" : "font-mono text-slate-600"}>{value || "Not available"}</span>
+                    {!open && <Badge tone="indigo" className="ml-auto">{fieldPrices[f]} credits</Badge>}
+                  </p>
+                );
+              })}
+            </div>
+            {canUnlock ? (
+              <Button className="w-full" loading={unlockingId === detail.id} onClick={() => { openUnlock(detail); }}>
+                <Unlock className="h-4 w-4" /> Choose fields to unlock
+              </Button>
             ) : (
-              <>
-                <div className="grid gap-2 text-sm">
-                  <p><Lock className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" /> Email: <span className="font-mono">{detail.hasEmail ? detail.emailMasked : "Not available"}</span></p>
-                  <p><Lock className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" /> Phone: <span className="font-mono">{detail.hasPhone ? detail.phoneMasked : "Not available"}</span></p>
-                  <p><Lock className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" /> LinkedIn: <span className="font-mono">{detail.hasLinkedIn ? detail.linkedinMasked : "Not available"}</span></p>
-                </div>
-                {canUnlock ? (
-                  <Button className="w-full" loading={unlockingId === detail.id} onClick={() => void unlock(detail)}>
-                    <Unlock className="h-4 w-4" /> Unlock Contact — {detail.unlockCost} Credits
-                  </Button>
-                ) : (
-                  <Alert tone="warning">Your role is read-only. Ask a workspace manager to unlock this prospect.</Alert>
-                )}
-              </>
+              <Alert tone="warning">Your role is read-only. Ask a workspace manager to unlock this prospect.</Alert>
             )}
           </div>
         )}
@@ -611,6 +756,62 @@ export function ProspectsPage() {
         <Field label="Search name" required>
           <Input value={saveName} onChange={(e) => setSaveName(e.target.value)} placeholder="e.g. Fintech founders in India" />
         </Field>
+      </Modal>
+
+      {/* Field-by-field unlock selector */}
+      <Modal
+        open={Boolean(unlockTarget)}
+        onOpenChange={(o) => !o && setUnlockTarget(null)}
+        title={unlockTarget ? `Unlock contact fields — ${unlockTarget.maskedName || "Prospect"}` : "Unlock contact fields"}
+        description="Choose only the fields you need. The total is shown before you confirm. Unlocked fields are never charged again for this workspace."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setUnlockTarget(null)}>Cancel</Button>
+            <Button loading={unlockBusy} disabled={selectedFields.length === 0} onClick={() => void confirmUnlock()}>
+              <Unlock className="h-4 w-4" /> {me?.unlimitedCredits ? "Unlock selected fields" : `Confirm unlock — ${selectedTotal} credits`}
+            </Button>
+          </>
+        }
+      >
+        {unlockTarget && (
+          <div className="space-y-2">
+            {fieldsFor(unlockTarget).map((f) => {
+              const already = (unlockedFieldsMap[unlockTarget.id] || []).includes(f);
+              const checked = selectedFields.includes(f);
+              const price = me?.unlimitedCredits ? 0 : (fieldPrices[f] ?? 0);
+              return (
+                <label
+                  key={f}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors",
+                    already ? "cursor-default border-emerald-200 bg-emerald-50/60" : checked ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-indigo-300"
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    checked={already || checked}
+                    disabled={already}
+                    onChange={() => toggleField(f)}
+                  />
+                  <span className="text-indigo-500">{FIELD_ICONS[f]}</span>
+                  <span className="flex-1">
+                    <span className="block font-semibold text-slate-800">{FIELD_LABELS[f]}</span>
+                    <span className="block text-xs text-slate-400">
+                      {already ? "Already unlocked for your workspace" : f === "fullName" ? "Full contact name (currently masked)" : "Protected field (currently masked)"}
+                    </span>
+                  </span>
+                  <Badge tone={already ? "green" : "indigo"}>{already ? "Unlocked" : `${price} credits`}</Badge>
+                </label>
+              );
+            })}
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+              <span className="font-semibold text-slate-600">Total before confirming</span>
+              <span className="text-lg font-black text-slate-900">{me?.unlimitedCredits ? "Owner · free" : `${selectedTotal} credits`}</span>
+            </div>
+            <p className="text-xs text-slate-400">Wallet balance: {balance.toLocaleString()} credits. Only the selected fields are revealed and charged.</p>
+          </div>
+        )}
       </Modal>
 
       {/* Insufficient credits */}

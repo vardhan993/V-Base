@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Building2, Clock, FileText, Kanban, ListChecks, Mail, Megaphone, Package, Pencil, Plus, Search, Target, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Building2, Clock, FileText, Kanban, ListChecks, Mail, Megaphone, Package, Pencil, Plus, Search, Target, Trash2, Users } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
@@ -445,6 +445,7 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
   const [q, setQ] = useState(() => params.get("q") || "");
   const [filter, setFilter] = useState(() => params.get("filter") || "");
   const [loading, setLoading] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
 
   useEffect(() => {
     setQ(params.get("q") || "");
@@ -465,6 +466,7 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
       qs.delete("status");
       qs.set("overdue", "true");
     }
+    if (showArchived) qs.set("archived", "true");
     api
       .get<{ items: CrmRecord[]; total: number }>(`/crm/${collection}?${qs.toString()}`)
       .then((res) => {
@@ -474,7 +476,7 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load records."))
       .finally(() => setLoading(false));
-  }, [collection, page, q, filter, config.filterKey]);
+  }, [collection, page, q, filter, config.filterKey, showArchived]);
 
   useEffect(() => {
     const timer = window.setTimeout(load, 250);
@@ -483,7 +485,7 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
 
   const remove = async (row: CrmRecord) => {
     const label = String(row.fullName || row.name || row.title || row.subject || "this record");
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return;
+    if (!window.confirm(`Permanently delete ${label}? This cannot be undone. Only owners and administrators can permanently delete records.`)) return;
     try {
       await api.del(`/crm/${collection}/${row.id}`);
       toast(`${config.singular} deleted.`, "success");
@@ -492,6 +494,28 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
       toast(err instanceof Error ? err.message : "Delete failed.", "error");
     }
   };
+
+  const archiveRecord = async (row: CrmRecord) => {
+    const reason = window.prompt("Reason for archiving (optional):") ?? "";
+    try {
+      await api.post(`/crm/${collection}/${row.id}/archive`, { reason });
+      toast(`${config.singular} archived. You can restore it from the Archived view.`, "success");
+      load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Archive failed.", "error");
+    }
+  };
+
+  const restoreRecord = async (row: CrmRecord) => {
+    try {
+      await api.post(`/crm/${collection}/${row.id}/restore`);
+      toast(`${config.singular} restored.`, "success");
+      load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Restore failed.", "error");
+    }
+  };
+  const canPermanentDelete = me?.role === "owner" || me?.role === "admin";
 
   const filterOptions = collection === "tasks" ? ["overdue", ...(config.filterOptions || [])] : config.filterOptions || [];
 
@@ -522,17 +546,33 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
               {filterOptions.map((o) => <option key={o} value={o}>{o === "overdue" ? "Overdue tasks" : o}</option>)}
             </Select>
           )}
+          <button
+            type="button"
+            onClick={() => { setShowArchived((v) => !v); setPage(1); }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
+              showArchived ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:border-indigo-300"
+            )}
+          >
+            {showArchived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+            {showArchived ? "Back to active" : "Archived"}
+          </button>
         </div>
       </Card>
+      {showArchived && (
+        <Alert tone="info" className="mb-4">
+          Archived records are hidden from active views. You can restore any record. Financial ledger records are never deleted.
+        </Alert>
+      )}
 
       {loading && items.length === 0 ? (
         <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14" />)}</div>
       ) : items.length === 0 ? (
         <EmptyState
-          icon={config.icon}
-          title={`No ${config.title.toLowerCase()} yet`}
-          body={collection === "contacts" ? "Unlock a prospect in Discover and choose “Add to CRM”, or create a contact manually." : `Create your first ${config.singular.toLowerCase()} to get started.`}
-          action={canWrite ? <Button onClick={() => { setEditing(null); setModalOpen(true); }}><Plus className="h-4 w-4" /> New {config.singular.toLowerCase()}</Button> : undefined}
+          icon={showArchived ? <Archive className="h-5 w-5" /> : config.icon}
+          title={showArchived ? `No archived ${config.title.toLowerCase()}` : `No ${config.title.toLowerCase()} yet`}
+          body={showArchived ? "Archived records appear here with the archive date, who archived them and the reason." : collection === "contacts" ? "Unlock a prospect in Discover and choose “Add to CRM”, or create a contact manually." : `Create your first ${config.singular.toLowerCase()} to get started.`}
+          action={!showArchived && canWrite ? <Button onClick={() => { setEditing(null); setModalOpen(true); }}><Plus className="h-4 w-4" /> New {config.singular.toLowerCase()}</Button> : undefined}
         />
       ) : (
         <Card className="overflow-hidden">
@@ -553,15 +593,32 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
                       </td>
                     ))}
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {canWrite && (
-                        <div className="inline-flex gap-1">
-                          <button onClick={() => { setEditing(row); setModalOpen(true); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700" aria-label="Edit">
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button onClick={() => void remove(row)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                      {showArchived ? (
+                        <div className="space-y-1 text-right">
+                          <p className="text-[10px] text-slate-400">Archived {formatDate(row.archivedAt)} · {String(row.archivedByName || row.archivedBy || "—").slice(0, 12)}</p>
+                          {Boolean(row.archiveReason) && <p className="text-[10px] text-slate-400">Reason: {String(row.archiveReason)}</p>}
+                          {canWrite && (
+                            <Button size="sm" variant="outline" onClick={() => void restoreRecord(row)}>
+                              <ArchiveRestore className="h-3.5 w-3.5" /> Restore
+                            </Button>
+                          )}
                         </div>
+                      ) : (
+                        canWrite && (
+                          <div className="inline-flex gap-1">
+                            <button onClick={() => { setEditing(row); setModalOpen(true); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700" aria-label="Edit" title="Edit">
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button onClick={() => void archiveRecord(row)} className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700" aria-label="Archive" title="Archive">
+                              <Archive className="h-4 w-4" />
+                            </button>
+                            {canPermanentDelete && (
+                              <button onClick={() => void remove(row)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete permanently" title="Delete permanently">
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        )
                       )}
                     </td>
                   </tr>

@@ -700,7 +700,7 @@ export function PartnerPage() {
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600">Referral Partner</p>
             <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-900">Welcome, {p.name}</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Partner ID <span className="font-mono font-semibold text-slate-700">{p.partnerCode}</span> · Contributor ID <span className="font-mono font-semibold text-slate-700">{p.id}</span>
+              Public partner code <span className="font-mono font-semibold text-slate-700">{p.partnerCode}</span> · Display name <span className="font-semibold text-slate-700">{p.name}</span>
               {" · "}
               <Badge tone={partnerStatusTone(p.status) as "green" | "amber" | "red" | "slate" | "indigo"}>{p.status}</Badge>
             </p>

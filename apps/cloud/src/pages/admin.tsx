@@ -36,7 +36,7 @@ import {
   statusTone,
   buttonClasses,
 } from "@/components/ui";
-import type { PackageDef, PublicConfig, TicketMessage } from "@/lib/types";
+import type { FieldPrices, FreePlanConfig, PackageDef, PublicConfig, TicketMessage } from "@/lib/types";
 import { formatDate, formatMoney, TICKET_STATUSES } from "@/lib/utils";
 
 interface AdminOrg {
@@ -71,6 +71,12 @@ interface AdminOverview {
     revenueRecorded: number;
     tickets: number;
     openTickets: number;
+    pendingWithdrawals?: number;
+    approvedPartnerLeads?: number;
+    retainedCredits?: number;
+    partnerCommissionUnits?: number;
+    freePlanUsers?: number;
+    paidPlanUsers?: number;
   };
   orgs: AdminOrg[];
   config: PublicConfig;
@@ -99,6 +105,8 @@ interface OrgDetail {
 }
 
 interface AdminConfig extends PublicConfig {
+  fieldPrices: FieldPrices;
+  freePlan: FreePlanConfig;
   categoryCosts: Record<string, number>;
   starterPlanId: string;
   searchLimitPerDay: number;
@@ -188,7 +196,7 @@ export function AdminPage() {
   const [admins, setAdmins] = useState<Array<{ uid: string; email: string; role?: string; active: boolean; note?: string; createdAt?: string }>>([]);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminNote, setNewAdminNote] = useState("");
-  const [newAdminRole, setNewAdminRole] = useState<"admin" | "owner">("admin");
+  const [newAdminRole] = useState<"admin">("admin");
 
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
   const [userSearch, setUserSearch] = useState("");
@@ -409,6 +417,20 @@ export function AdminPage() {
         supportHours: config.supportHours,
         supportNote: config.supportNote,
         unlockCost: Number(config.unlockCost),
+        fieldPrices: {
+          fullName: Number(config.fieldPrices?.fullName ?? 1),
+          email: Number(config.fieldPrices?.email ?? 2),
+          phone: Number(config.fieldPrices?.phone ?? 3),
+          linkedin: Number(config.fieldPrices?.linkedin ?? 1),
+        },
+        freePlan: {
+          enabled: config.freePlan?.enabled !== false,
+          monthlyCredits: Number(config.freePlan?.monthlyCredits ?? 20),
+          seats: Number(config.freePlan?.seats ?? 2),
+          savedLeads: Number(config.freePlan?.savedLeads ?? 50),
+          searchLimitPerDay: Number(config.freePlan?.searchLimitPerDay ?? 100),
+          unlockLimitPerDay: Number(config.freePlan?.unlockLimitPerDay ?? 25),
+        },
         starterCredits: Number(config.starterCredits),
         starterPlanId: config.starterPlanId,
         searchLimitPerDay: Number(config.searchLimitPerDay),
@@ -550,10 +572,9 @@ export function AdminPage() {
   const addAdmin = async () => {
     try {
       await api.post("/admin/admins", { email: newAdminEmail.trim(), note: newAdminNote.trim(), role: newAdminRole });
-      toast(newAdminRole === "owner" ? "Platform owner granted." : "Platform administrator granted.", "success");
+      toast("Platform administrator granted. Only the original owner is Super Admin.", "success");
       setNewAdminEmail("");
       setNewAdminNote("");
-      setNewAdminRole("admin");
       loadAdmins();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not grant admin access.", "error");
@@ -647,6 +668,12 @@ export function AdminPage() {
             <StatCard label="Platform admins" value={stats?.platformAdmins ?? 0} icon={<Shield className="h-4 w-4" />} />
             <StatCard label="Referral partners" value={stats?.partners ?? 0} icon={<Users className="h-4 w-4" />} />
             <StatCard label="Financial transactions" value={(stats?.transactions ?? 0).toLocaleString()} icon={<Coins className="h-4 w-4" />} />
+            <StatCard label="Approved partner leads" value={stats?.approvedPartnerLeads ?? 0} icon={<Users className="h-4 w-4" />} />
+            <StatCard label="Platform retained credits" value={(stats?.retainedCredits ?? 0).toLocaleString()} hint="V-Base share after contributor commissions" icon={<Coins className="h-4 w-4" />} />
+            <StatCard label="Partner commissions" value={(stats?.partnerCommissionUnits ?? 0).toLocaleString()} hint="Credit units allocated to contributors" icon={<Coins className="h-4 w-4" />} />
+            <StatCard label="Pending withdrawals" value={stats?.pendingWithdrawals ?? 0} hint="Partner payout requests awaiting review" icon={<Shield className="h-4 w-4" />} />
+            <StatCard label="Free plan users" value={stats?.freePlanUsers ?? 0} icon={<Users className="h-4 w-4" />} />
+            <StatCard label="Paid plan users" value={stats?.paidPlanUsers ?? 0} icon={<Users className="h-4 w-4" />} />
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <Card className="p-5">
@@ -687,7 +714,9 @@ export function AdminPage() {
             <Card className="p-5">
               <h2 className="text-base font-bold text-slate-900">Current configuration</h2>
               <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                <div><dt className="text-xs uppercase text-slate-400">Unlock cost</dt><dd className="font-bold">{config?.unlockCost} credits</dd></div>
+                <div><dt className="text-xs uppercase text-slate-400">Unlock all fields</dt><dd className="font-bold">{config?.unlockCost} credits</dd></div>
+                <div><dt className="text-xs uppercase text-slate-400">Field prices</dt><dd className="font-bold">Name {config?.fieldPrices?.fullName ?? 1} · Email {config?.fieldPrices?.email ?? 2} · Phone {config?.fieldPrices?.phone ?? 3} · LinkedIn {config?.fieldPrices?.linkedin ?? 1}</dd></div>
+                <div><dt className="text-xs uppercase text-slate-400">Free plan</dt><dd className="font-bold">{config?.freePlan?.monthlyCredits ?? 20} credits/mo · {config?.freePlan?.seats ?? 2} seats</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Starter credits</dt><dd className="font-bold">{config?.starterCredits}</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Search limit / day</dt><dd className="font-bold">{config?.searchLimitPerDay}</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Unlock limit / day</dt><dd className="font-bold">{config?.unlockLimitPerDay}</dd></div>
@@ -929,14 +958,51 @@ export function AdminPage() {
                   <Field label="Support email" hint="Leave empty if you have no support email yet."><Input value={config.supportEmail} onChange={(e) => setConfig({ ...config, supportEmail: e.target.value })} placeholder="support@yourcompany.com" /></Field>
                   <Field label="Support hours"><Input value={config.supportHours} onChange={(e) => setConfig({ ...config, supportHours: e.target.value })} placeholder="Mon–Fri, 9:00–18:00 IST" /></Field>
                   <Field label="Support note"><Input value={config.supportNote} onChange={(e) => setConfig({ ...config, supportNote: e.target.value })} /></Field>
-                  <Field label="Unlock cost (credits)" hint="Default cost per prospect unlock."><Input type="number" min={0} value={config.unlockCost} onChange={(e) => setConfig({ ...config, unlockCost: Number(e.target.value) })} /></Field>
-                  <Field label="Starter credits" hint="Granted once when a workspace is created."><Input type="number" min={0} value={config.starterCredits} onChange={(e) => setConfig({ ...config, starterCredits: Number(e.target.value) })} /></Field>
+                  <Field label="Unlock all fields cost (credits)" hint="Legacy full-prospect unlock price. Field-level unlock uses the prices below."><Input type="number" min={0} value={config.unlockCost} onChange={(e) => setConfig({ ...config, unlockCost: Number(e.target.value) })} /></Field>
+                  <Field label="Starter credits" hint="Granted once when a workspace is created (Free plan monthly allowance)."><Input type="number" min={0} value={config.starterCredits} onChange={(e) => setConfig({ ...config, starterCredits: Number(e.target.value) })} /></Field>
                   <Field label="Starter plan"><Select value={config.starterPlanId} onChange={(e) => setConfig({ ...config, starterPlanId: e.target.value })}>{config.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
                   <Field label="Search limit per day"><Input type="number" min={1} value={config.searchLimitPerDay} onChange={(e) => setConfig({ ...config, searchLimitPerDay: Number(e.target.value) })} /></Field>
                   <Field label="Unlock limit per day"><Input type="number" min={1} value={config.unlockLimitPerDay} onChange={(e) => setConfig({ ...config, unlockLimitPerDay: Number(e.target.value) })} /></Field>
                   <Field label="Export limit per day"><Input type="number" min={1} value={config.exportLimitPerDay} onChange={(e) => setConfig({ ...config, exportLimitPerDay: Number(e.target.value) })} /></Field>
                   <Field label="Bulk unlock maximum"><Input type="number" min={1} max={100} value={config.bulkUnlockMax} onChange={(e) => setConfig({ ...config, bulkUnlockMax: Number(e.target.value) })} /></Field>
                   <Field label="Max page size"><Input type="number" min={1} max={100} value={config.maxPageSize} onChange={(e) => setConfig({ ...config, maxPageSize: Number(e.target.value) })} /></Field>
+                </div>
+                <div className="mt-5 grid gap-4 lg:grid-cols-2">
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Field-by-field unlock prices (credits)</p>
+                    <p className="mt-1 text-xs text-slate-400">Each field is priced separately. Contributor commission is calculated on each field unlock transaction.</p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {([["fullName", "Contact full name"], ["email", "Business email"], ["phone", "Phone number"], ["linkedin", "LinkedIn profile"]] as const).map(([key, label]) => (
+                        <Field key={key} label={label}>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={config.fieldPrices?.[key] ?? 0}
+                            onChange={(e) => setConfig({ ...config, fieldPrices: { ...config.fieldPrices, [key]: Number(e.target.value) } })}
+                          />
+                        </Field>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={config.freePlan?.enabled !== false}
+                        onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, enabled: e.target.checked } })}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      Free plan enabled
+                    </label>
+                    <p className="mt-1 text-xs text-slate-400">Controls the configurable Free plan limits for new and existing free workspaces.</p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <Field label="Monthly credits"><Input type="number" min={0} value={config.freePlan?.monthlyCredits ?? 20} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, monthlyCredits: Number(e.target.value) } })} /></Field>
+                      <Field label="Team seats"><Input type="number" min={1} value={config.freePlan?.seats ?? 2} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, seats: Number(e.target.value) } })} /></Field>
+                      <Field label="Saved leads"><Input type="number" min={0} value={config.freePlan?.savedLeads ?? 50} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, savedLeads: Number(e.target.value) } })} /></Field>
+                      <Field label="Searches per day"><Input type="number" min={1} value={config.freePlan?.searchLimitPerDay ?? 100} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, searchLimitPerDay: Number(e.target.value) } })} /></Field>
+                      <Field label="Unlocks per day"><Input type="number" min={1} value={config.freePlan?.unlockLimitPerDay ?? 25} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, unlockLimitPerDay: Number(e.target.value) } })} /></Field>
+                    </div>
+                  </div>
                 </div>
                 <div className="mt-5">
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Modules</p>
@@ -1056,7 +1122,7 @@ export function AdminPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="p-5">
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Shield className="h-4 w-4 text-indigo-600" /> Platform administrators</h2>
-              <p className="mt-1 text-xs text-slate-500">Grant Super Admin only to a user who has already signed in once. Access is checked on the server from the platform_admins collection, never by email.</p>
+              <p className="mt-1 text-xs text-slate-500">There is exactly one Super Admin: the original platform owner. You can grant platform administrator access to a user who has already signed in once. Access is checked on the server from the platform_admins collection, never by email.</p>
               <div className="mt-4 space-y-2">
                 {admins.map((a) => (
                   <div key={a.uid} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
@@ -1075,9 +1141,8 @@ export function AdminPage() {
                     <Input value={newAdminNote} onChange={(e) => setNewAdminNote(e.target.value)} placeholder="Note (optional)" />
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <Select value={newAdminRole} onChange={(e) => setNewAdminRole(e.target.value as "admin" | "owner")} className="w-auto">
-                      <option value="admin">Platform admin</option>
-                      <option value="owner">Platform owner</option>
+                    <Select value={newAdminRole} disabled className="w-auto">
+                      <option value="admin">Platform admin (no Super Admin)</option>
                     </Select>
                     <Button size="sm" disabled={!newAdminEmail.trim()} onClick={() => void addAdmin()}>Grant access</Button>
                   </div>

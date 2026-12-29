@@ -347,6 +347,32 @@ export function AdminReferralPage() {
     }
   };
 
+  const editPartnerProfile = async (partner: Record<string, unknown>) => {
+    const name = window.prompt("Corrected partner display name (leave unchanged to keep):", String(partner.name || ""));
+    if (name === null) return;
+    const code = window.prompt("Corrected public partner code (3-24 letters, numbers, - or _):", String(partner.partnerCode || ""));
+    if (code === null) return;
+    setBusy(true);
+    try {
+      const body: Record<string, string> = {};
+      if (name.trim() && name.trim() !== String(partner.name || "")) body.name = name.trim();
+      if (code.trim() && code.trim() !== String(partner.partnerCode || "")) body.partnerCode = code.trim();
+      if (Object.keys(body).length === 0) {
+        toast("No profile changes entered.", "info");
+        return;
+      }
+      await api.patch(`/admin/partners/${String(partner.id)}/profile`, body);
+      toast("Partner display profile corrected. Internal IDs and financial history are unchanged.", "success");
+      await openPartner(String(partner.id));
+      await loadOverview();
+      await loadPartners();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not update partner profile.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const changePartnerStatus = async (id: string, status: "active" | "rejected" | "suspended") => {
     let reason = "";
     if (status === "rejected" || status === "suspended") {
@@ -1247,6 +1273,7 @@ export function AdminReferralPage() {
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleFreeze(selectedPartner, !Boolean((partnerDetail?.wallet as Record<string, unknown>)?.frozen))}>
                 <Snowflake className="h-3.5 w-3.5" /> {Boolean((partnerDetail?.wallet as Record<string, unknown>)?.frozen) ? "Unfreeze wallet" : "Freeze wallet"}
               </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void editPartnerProfile(selectedPartner as unknown as Record<string, unknown>)}>Correct name / code</Button>
               <Button size="sm" variant="outline" onClick={() => void viewPartnerPayout(selectedPartner.id)}>View payout details</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => { setAdjustForm({ partnerId: selectedPartner.id, action: "grant", credits: "", reason: "" }); setAdjustOpen(true); }}>Adjust wallet</Button>
             </div>

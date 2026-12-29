@@ -11,6 +11,7 @@
 
 import type { Env } from "../env";
 import type { Caller, OrgDoc, PartnerWalletDoc, WalletDoc } from "./types";
+import type { ContactField } from "./config";
 import { ApiError, nowIso, randomId } from "./http";
 import {
   commit,
@@ -25,8 +26,8 @@ import {
   updateWrite,
   type Write,
 } from "./firebase";
-import { contactFromPrivate, hashKey, projectPublicProspect, type ContactDetails, type PublicProspect } from "./prospects";
-import { getConfig, unlockCostFor, type PlatformConfig } from "./config";
+import { CONTACT_FIELDS, allFieldsMap, availableFieldsOf, contactFromPrivate, hashKey, projectPublicProspect, unlockedFieldsOf, type ContactDetails, type PublicProspect } from "./prospects";
+import { fieldPriceFor, getConfig, unlockCostFor, type PlatformConfig } from "./config";
 import { bumpStats, writeAudit } from "./access";
 import {
   calcCommissionForPartner,
@@ -37,7 +38,7 @@ import {
   type PartnerDoc,
 } from "./referral";
 
-export type LedgerType = "unlock" | "starter" | "purchase" | "admin_grant" | "promotional" | "admin_adjustment" | "refund" | "reversal";
+export type LedgerType = "unlock" | "starter" | "purchase" | "admin_grant" | "promotional" | "admin_adjustment" | "refund" | "reversal" | "enrichment" | "enrichment_reserve";
 
 export interface LedgerEntry {
   orgId: string;
@@ -58,6 +59,8 @@ export interface LedgerEntry {
   platformRetainedUnits?: number;
   currency?: string;
   conversionRate?: number;
+  fields?: ContactField[];
+  fieldCosts?: Array<{ field: ContactField; credits: number }>;
   createdAt: string;
 }
 
@@ -319,6 +322,7 @@ export async function unlockProspect(
         commissionRateBps: rateBps,
         commissionUnits,
         platformRetainedUnits: retainedUnits,
+        fields: allFieldsMap(),
         currency: "INR",
         conversionRate,
       }),
@@ -478,11 +482,402 @@ export async function unlockProspect(
       commissionUnits,
       platformRetainedUnits: retainedUnits,
     });
+    await bumpStats(env, { unlocks: 1, creditsConsumed: cost, retainedCredits: retainedUnits, partnerCommissions: commissionUnits });
     return { prospect, contact, alreadyUnlocked: false, charged: cost, balance: newBalance, ledgerId: key };
   }
   throw new ApiError(409, "UNLOCK_RETRY", "The unlock could not be completed because of concurrent activity. Try again.");
 }
 
+
+export interface FieldUnlockOutcome {
+  prospect: PublicProspect;
+  contact: ContactDetails | null;
+  alreadyUnlocked: boolean;
+  charged: number;
+  balance: number;
+  ledgerId: string;
+  unlockedFields: ContactField[];
+  chargedFields: ContactField[];
+  fieldPrices: Record<ContactField, number>;
+}
+
+// Field-by-field unlock engine. Only the selected fields are charged, revealed
+// and credited to the contributor. Every unlock is one atomic transaction.
+export async function unlockProspectFields(
+  env: Env,
+  caller: Caller,
+  prospectId: string,
+  requestedFields: string[],
+  idempotencyKey: string
+): Promise<FieldUnlockOutcome> {
+  if (!caller.orgId || !caller.org) throw new ApiError(403, "NO_WORKSPACE", "Create or join a workspace first.");
+  const orgId = caller.orgId;
+  const key = assertIdempotencyKey(idempotencyKey);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(prospectId)) throw new ApiError(400, "INVALID_ID", "Invalid prospect ID.");
+  if (!Array.isArray(requestedFields) || requestedFields.length === 0) {
+    throw new ApiError(400, "FIELDS_REQUIRED", "Choose at least one contact field to unlock.");
+  }
+  const unique = Array.from(new Set(requestedFields));
+  const invalid = unique.filter((f) => !(CONTACT_FIELDS as string[]).includes(f));
+  if (invalid.length > 0 || unique.length !== requestedFields.length) {
+    throw new ApiError(400, "INVALID_FIELDS", "One or more selected contact fields are not valid.");
+  }
+  const requested = unique as ContactField[];
+
+  const config = await getConfig(env);
+  if (config.modules.prospects === false) throw new ApiError(403, "MODULE_DISABLED", "Prospect discovery is disabled by the platform administrator.");
+  const pubDoc = await getDoc(env, `prospects/${prospectId}`);
+  if (!pubDoc || pubDoc.data.active === false) throw new ApiError(404, "PROSPECT_NOT_FOUND", "This prospect is not available for unlocking.");
+  const prospect = projectPublicProspect(prospectId, pubDoc.data, config);
+  const available = availableFieldsOf(pubDoc.data);
+  for (const f of requested) {
+    if (!available.includes(f)) throw new ApiError(400, "FIELD_NOT_AVAILABLE", "This prospect does not have the selected contact field.");
+  }
+  const partnerIdFromPub = String(pubDoc.data.contributorPartnerId || "");
+  const initialPaths = [`prospect_private/${prospectId}`, `lead_attribution/${prospectId}`];
+  if (partnerIdFromPub) initialPaths.push(`partners/${partnerIdFromPub}`);
+  const initialDocs = await getDocs(env, initialPaths);
+  const privDoc = initialDocs[0];
+  const attrDoc = initialDocs[1];
+  const partnerDoc = partnerIdFromPub ? initialDocs[2] : null;
+  if (!privDoc) throw new ApiError(404, "PROSPECT_NOT_FOUND", "This prospect is not available for unlocking.");
+  const fullContact = contactFromPrivate(privDoc.data);
+
+  const fieldPrices = {} as Record<ContactField, number>;
+  for (const f of CONTACT_FIELDS) fieldPrices[f] = caller.unlimitedCredits ? 0 : fieldPriceFor(config, f);
+  const priceOf = (f: ContactField) => fieldPrices[f];
+
+  const existingUnlockDoc = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
+  const existingFields = unlockedFieldsOf(existingUnlockDoc?.data);
+  const newFields = requested.filter((f) => !existingFields.includes(f));
+
+  const prior = await findLedgerByKey(env, orgId, key);
+  if (prior) {
+    const priorFields = Array.isArray(prior.fields) ? prior.fields.slice().sort().join(",") : "";
+    if (prior.prospectId !== prospectId || prior.type !== "unlock" || priorFields !== requested.slice().sort().join(",")) {
+      throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for a different request.");
+    }
+    const walletNow = await getWallet(env, orgId, caller.org.creditBalance || 0);
+    const nowDoc = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
+    const unlockedNow = unlockedFieldsOf(nowDoc?.data);
+    return {
+      prospect,
+      contact: contactFromPrivate(privDoc.data, unlockedNow),
+      alreadyUnlocked: true,
+      charged: 0,
+      balance: walletNow.balance,
+      ledgerId: key,
+      unlockedFields: unlockedNow,
+      chargedFields: [],
+      fieldPrices,
+    };
+  }
+
+  if (newFields.length === 0) {
+    const walletNow = await getWallet(env, orgId, caller.org.creditBalance || 0);
+    return {
+      prospect,
+      contact: contactFromPrivate(privDoc.data, existingFields),
+      alreadyUnlocked: true,
+      charged: 0,
+      balance: walletNow.balance,
+      ledgerId: String(existingUnlockDoc?.data.ledgerId || ""),
+      unlockedFields: existingFields,
+      chargedFields: [],
+      fieldPrices,
+    };
+  }
+
+  const cost = newFields.reduce((sum, f) => sum + priceOf(f), 0);
+  const commissionPlan = await resolveCommission(env, config, pubDoc.data, prospectId, cost, attrDoc, partnerDoc);
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const loopDocs = await getDocs(env, [
+      `orgs/${orgId}/wallet/current`,
+      `orgs/${orgId}`,
+      `orgs/${orgId}/unlocks/${prospectId}`,
+      `orgs/${orgId}/credit_ledger/${key}`,
+    ]);
+    const walletDoc = loopDocs[0];
+    const orgDoc = loopDocs[1];
+    if (!orgDoc) throw new ApiError(404, "NO_WORKSPACE", "Workspace not found.");
+    const orgData = orgDoc.data as unknown as OrgDoc;
+    if (orgData.status === "suspended") throw new ApiError(403, "WORKSPACE_SUSPENDED", "This workspace is suspended.");
+    const wallet = (walletDoc?.data as unknown as WalletDoc) || {
+      balance: orgData.creditBalance || 0,
+      purchased: 0,
+      consumed: 0,
+      promotional: 0,
+      granted: 0,
+      updatedAt: nowIso(),
+    };
+
+    const raceLedger = loopDocs[3] ? (loopDocs[3].data as unknown as LedgerEntry) : null;
+    if (raceLedger) {
+      const raceFields = Array.isArray(raceLedger.fields) ? raceLedger.fields.slice().sort().join(",") : "";
+      if (raceLedger.prospectId !== prospectId || raceLedger.type !== "unlock" || raceFields !== requested.slice().sort().join(",")) {
+        throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for a different request.");
+      }
+      const walletNow = await getWallet(env, orgId, orgData.creditBalance || 0);
+      const nowDoc = await getDoc(env, `orgs/${orgId}/unlocks/${prospectId}`);
+      const unlockedNow = unlockedFieldsOf(nowDoc?.data);
+      return { prospect, contact: contactFromPrivate(privDoc.data, unlockedNow), alreadyUnlocked: true, charged: 0, balance: walletNow.balance, ledgerId: key, unlockedFields: unlockedNow, chargedFields: [], fieldPrices };
+    }
+
+    const loopFields = unlockedFieldsOf(loopDocs[2]?.data);
+    const stillNeeded = requested.filter((f) => !loopFields.includes(f));
+    if (stillNeeded.length === 0) {
+      return { prospect, contact: contactFromPrivate(privDoc.data, loopFields), alreadyUnlocked: true, charged: 0, balance: wallet.balance, ledgerId: String(loopDocs[2]?.data.ledgerId || ""), unlockedFields: loopFields, chargedFields: [], fieldPrices };
+    }
+    const charge = stillNeeded.reduce((sum, f) => sum + priceOf(f), 0);
+    if (wallet.balance < charge) {
+      throw new ApiError(402, "INSUFFICIENT_CREDITS", "Not enough credits to unlock the selected contact fields.", {
+        required: charge,
+        balance: wallet.balance,
+      });
+    }
+
+    const now = nowIso();
+    const newBalance = (Number(wallet.balance) || 0) - charge;
+    const unlockId = `un_${hashKey(`${orgId}|${prospectId}|${key}`)}`;
+    const commissionId = commissionPlan ? `comm_${hashKey(`${orgId}|${prospectId}|${key}`)}` : "";
+    const approvalId = commissionPlan && commissionPlan.autoApprove ? `apr_${commissionId}` : "";
+    const commissionUnits = commissionPlan?.commissionUnits || 0;
+    const retainedUnits = commissionPlan?.platformRetainedUnits || 0;
+    const rateBps = commissionPlan?.rateBps || 0;
+    const conversionRate = config.referral.creditToInrPaise;
+    const partnerId = commissionPlan?.partner.id || "";
+    const mergedFields = Array.from(new Set([...loopFields, ...stillNeeded]));
+    const fieldMap: Record<string, boolean> = {};
+    for (const f of CONTACT_FIELDS) fieldMap[f] = mergedFields.includes(f);
+    const fieldCosts = stillNeeded.map((f) => ({ field: f, credits: priceOf(f) }));
+    const fieldLabels = stillNeeded.join(", ");
+
+    const entry: LedgerEntry = {
+      orgId,
+      userId: caller.uid,
+      prospectId,
+      credits: charge,
+      previousBalance: wallet.balance,
+      newBalance,
+      type: "unlock",
+      reference: key,
+      reason: `Unlock ${fieldLabels} for ${prospect.maskedName || prospectId}`,
+      unlockId,
+      partnerId,
+      commissionRateBps: rateBps,
+      commissionUnits,
+      platformRetainedUnits: retainedUnits,
+      currency: "INR",
+      conversionRate,
+      fields: stillNeeded,
+      fieldCosts,
+      createdAt: now,
+    };
+    const walletPre: Record<string, unknown> = {
+      balance: newBalance,
+      consumed: (wallet.consumed || 0) + charge,
+      purchased: wallet.purchased || 0,
+      promotional: wallet.promotional || 0,
+      granted: wallet.granted || 0,
+      updatedAt: now,
+    };
+    const unlockDoc: Record<string, unknown> = {
+      prospectId,
+      userId: caller.uid,
+      userEmail: caller.email,
+      credits: charge,
+      ledgerId: key,
+      unlockedAt: now,
+      idempotencyKey: key,
+      unlockId,
+      partnerId,
+      commissionId,
+      commissionRateBps: rateBps,
+      commissionUnits,
+      platformRetainedUnits: retainedUnits,
+      fields: fieldMap,
+      currency: "INR",
+      conversionRate,
+    };
+    const writes: Write[] = [
+      walletDoc ? updateWrite(env, `orgs/${orgId}/wallet/current`, walletPre, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${orgId}/wallet/current`, walletPre),
+      updateWrite(env, `orgs/${orgId}`, { creditBalance: newBalance, updatedAt: now }, { updateTime: orgDoc.updateTime }),
+      createWrite(env, `orgs/${orgId}/credit_ledger/${key}`, entry as unknown as Record<string, unknown>),
+      loopDocs[2]
+        ? updateWrite(env, `orgs/${orgId}/unlocks/${prospectId}`, unlockDoc, { updateTime: loopDocs[2].updateTime })
+        : createWrite(env, `orgs/${orgId}/unlocks/${prospectId}`, unlockDoc),
+      financialTxWrite(env, {
+        id: `ft_${unlockId}`,
+        type: "contact_unlock",
+        status: "completed",
+        userId: caller.uid,
+        orgId,
+        partnerId,
+        leadId: prospectId,
+        unlockId,
+        creditsDeducted: charge,
+        commissionRateBps: rateBps,
+        partnerEarningsUnits: commissionUnits,
+        platformRetainedUnits: retainedUnits,
+        currency: "INR",
+        conversionRate,
+        reason: entry.reason,
+        relatedTransactionId: commissionId,
+        createdAt: now,
+      }),
+    ];
+
+    if (commissionPlan) {
+      const pw = await getPartnerWallet(env, partnerId);
+      const previous: PartnerWalletDoc = { ...defaultWallet(now), ...pw.wallet };
+      const nextWallet: PartnerWalletDoc = {
+        ...previous,
+        pendingUnits: (previous.pendingUnits || 0) + (commissionPlan.autoApprove ? 0 : commissionUnits),
+        approvedUnits: (previous.approvedUnits || 0) + (commissionPlan.autoApprove ? commissionUnits : 0),
+        lifetimeUnits: (previous.lifetimeUnits || 0) + commissionUnits,
+        updatedAt: now,
+      };
+      writes.push(
+        pw.doc
+          ? updateWrite(env, `partners/${partnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>, { updateTime: pw.doc.updateTime })
+          : createWrite(env, `partners/${partnerId}/wallet/current`, nextWallet as unknown as Record<string, unknown>)
+      );
+      writes.push(
+        partnerLedgerWrite(env, partnerId, commissionId, {
+          uid: commissionPlan.partner.uid,
+          orgId,
+          customerUserId: caller.uid,
+          leadId: prospectId,
+          unlockId,
+          type: "contributor_commission",
+          status: commissionPlan.autoApprove ? "approved" : "pending",
+          creditsDeducted: charge,
+          commissionRateBps: rateBps,
+          commissionUnits,
+          platformRetainedUnits: retainedUnits,
+          partnerEarningsUnits: commissionUnits,
+          totalUnits: commissionPlan.totalUnits,
+          currency: "INR",
+          conversionRatePaisePerCredit: conversionRate,
+          rateSource: commissionPlan.effectiveRateSource,
+          tierId: commissionPlan.tierId,
+          reason: `Commission for paid ${fieldLabels} unlock of lead ${prospectId}`,
+          relatedId: "",
+          fields: stillNeeded,
+          createdAt: now,
+          createdBy: "system",
+        })
+      );
+      writes.push(
+        financialTxWrite(env, {
+          id: `ft_${commissionId}`,
+          type: "contributor_commission",
+          status: commissionPlan.autoApprove ? "approved" : "pending",
+          userId: caller.uid,
+          orgId,
+          partnerId,
+          leadId: prospectId,
+          unlockId,
+          creditsDeducted: charge,
+          commissionRateBps: rateBps,
+          partnerEarningsUnits: commissionUnits,
+          platformRetainedUnits: retainedUnits,
+          currency: "INR",
+          conversionRate,
+          reason: `Contributor commission for ${fieldLabels} unlock ${unlockId}`,
+          createdAt: now,
+        })
+      );
+      if (commissionPlan.autoApprove) {
+        writes.push(
+          partnerLedgerWrite(env, partnerId, approvalId, {
+            uid: commissionPlan.partner.uid,
+            orgId,
+            customerUserId: caller.uid,
+            leadId: prospectId,
+            unlockId,
+            type: "commission_approval",
+            status: "approved",
+            creditsDeducted: 0,
+            commissionRateBps: rateBps,
+            commissionUnits,
+            platformRetainedUnits: 0,
+            partnerEarningsUnits: 0,
+            currency: "INR",
+            conversionRatePaisePerCredit: conversionRate,
+            reason: "Auto-approved by configured commission rules",
+            relatedId: commissionId,
+            createdAt: now,
+            createdBy: "system:auto",
+          })
+        );
+        writes.push(
+          financialTxWrite(env, {
+            id: `ft_${approvalId}`,
+            type: "commission_approval",
+            status: "approved",
+            userId: caller.uid,
+            orgId,
+            partnerId,
+            leadId: prospectId,
+            unlockId,
+            commissionRateBps: rateBps,
+            commissionUnits,
+            partnerEarningsUnits: 0,
+            platformRetainedUnits: 0,
+            currency: "INR",
+            conversionRate,
+            reason: "Auto-approved by configured commission rules",
+            relatedTransactionId: commissionId,
+            createdAt: now,
+            createdBy: "system:auto",
+          })
+        );
+      }
+      writes.push(
+        incrementTransform(env, `prospects/${prospectId}`, {
+          unlockCount: 1,
+          totalCommissionUnits: commissionUnits,
+          totalPlatformRetainedUnits: retainedUnits,
+        })
+      );
+    }
+
+    try {
+      await commit(env, writes);
+    } catch (err) {
+      console.error("field unlock commit failed", err);
+      if (isRetryable(err)) continue;
+      throw err;
+    }
+
+    await writeAudit(env, orgId, caller, "prospect.fields_unlocked", prospectId, {
+      fields: stillNeeded,
+      credits: charge,
+      balance: newBalance,
+      idempotencyKey: key,
+      unlockId,
+      partnerId,
+      commissionUnits,
+      platformRetainedUnits: retainedUnits,
+    });
+    await bumpStats(env, { unlocks: 1, creditsConsumed: charge, retainedCredits: retainedUnits, partnerCommissions: commissionUnits });
+    void fullContact;
+    return {
+      prospect,
+      contact: contactFromPrivate(privDoc.data, mergedFields),
+      alreadyUnlocked: false,
+      charged: charge,
+      balance: newBalance,
+      ledgerId: key,
+      unlockedFields: mergedFields,
+      chargedFields: stillNeeded,
+      fieldPrices,
+    };
+  }
+  throw new ApiError(409, "UNLOCK_RETRY", "The unlock could not be completed because of concurrent activity. Try again.");
+}
 
 export type AdjustAction = "grant" | "promotional" | "deduct" | "refund" | "purchase";
 
@@ -658,9 +1053,11 @@ export async function reverseLedgerEntry(
   // Commission that belongs to an unlock must be reversed with the refund.
   const unlockDoc = original.type === "unlock" && original.prospectId ? await getDoc(env, `orgs/${orgId}/unlocks/${original.prospectId}`) : null;
   const unlockData = (unlockDoc?.data || {}) as Record<string, unknown>;
-  const partnerId = String(unlockData.partnerId || "");
-  const commissionId = String(unlockData.commissionId || "");
-  const commissionUnits = Number(unlockData.commissionUnits || 0);
+  const partnerId = String(original.partnerId || unlockData.partnerId || "");
+  const commissionId = partnerId
+    ? String(unlockData.commissionId || `comm_${hashKey(`${orgId}|${original.prospectId}|${original.reference}`)}`)
+    : "";
+  const commissionUnits = Number(original.commissionUnits || unlockData.commissionUnits || 0);
   let commissionEntry: Record<string, unknown> | null = null;
   let approvalExists = false;
   let reversalExists = false;
@@ -805,7 +1202,20 @@ export async function reverseLedgerEntry(
     }
 
     if (original.type === "unlock" && original.prospectId) {
-      writes.push({ delete: docName(env, `orgs/${orgId}/unlocks/${original.prospectId}`) });
+      const reversedFields = Array.isArray(original.fields) ? original.fields : [];
+      if (reversedFields.length > 0) {
+        // Field-level unlock: remove only the refunded fields and keep other unlocked fields visible.
+        const remaining = unlockedFieldsOf(unlockData).filter((f) => !reversedFields.includes(f));
+        if (remaining.length > 0) {
+          const nextMap: Record<string, boolean> = {};
+          for (const f of CONTACT_FIELDS) nextMap[f] = remaining.includes(f);
+          writes.push(updateWrite(env, `orgs/${orgId}/unlocks/${original.prospectId}`, { fields: nextMap, updatedAt: now }));
+        } else {
+          writes.push({ delete: docName(env, `orgs/${orgId}/unlocks/${original.prospectId}`) });
+        }
+      } else {
+        writes.push({ delete: docName(env, `orgs/${orgId}/unlocks/${original.prospectId}`) });
+      }
     }
     try {
       await commit(env, writes);

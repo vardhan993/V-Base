@@ -53,12 +53,26 @@ export interface LegalDoc {
   updatedAt?: string;
 }
 
+export type ContactField = "fullName" | "email" | "phone" | "linkedin";
+export type FieldPrices = Record<ContactField, number>;
+
+export interface FreePlanConfig {
+  enabled: boolean;
+  monthlyCredits: number;
+  seats: number;
+  savedLeads: number;
+  searchLimitPerDay: number;
+  unlockLimitPerDay: number;
+}
+
 export interface PublicConfig {
   companyName: string;
   supportEmail: string;
   supportHours: string;
   supportNote: string;
   unlockCost: number;
+  fieldPrices?: FieldPrices;
+  freePlan?: FreePlanConfig;
   starterCredits: number;
   packages: PackageDef[];
   modules: Record<string, boolean>;
@@ -120,6 +134,8 @@ export interface MeResponse {
   partner: PartnerSummary | null;
   platform: {
     unlockCost: number;
+    fieldPrices: FieldPrices;
+    freePlan: FreePlanConfig;
     starterCredits: number;
     modules: Record<string, boolean>;
     maintenance: { enabled: boolean; message: string };
@@ -176,7 +192,8 @@ export interface ContactDetails {
 
 export interface UnlockedEntry {
   prospectId: string;
-  unlock: { unlockedAt: string; credits: number; userId: string; userEmail: string; ledgerId: string };
+  unlock: { unlockedAt: string; credits: number; userId: string; userEmail: string; ledgerId: string; fields?: ContactField[] };
+  unlockedFields?: ContactField[];
   prospect: Prospect;
   contact: ContactDetails | null;
 }

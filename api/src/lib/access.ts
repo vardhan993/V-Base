@@ -4,6 +4,7 @@ import { commit, createWrite, FsError, getDoc, incrementTransform, updateWrite }
 import type { Caller, OrgDoc, Permission } from "./types";
 import { can } from "./types";
 import { getConfig } from "./config";
+import { apiKeyAllows } from "./apikey";
 
 // Best-effort per-isolate sliding window. Cloudflare isolates are per-location,
 // so this is a first line of defence; durable usage counters below enforce the
@@ -25,9 +26,23 @@ export function rateLimit(key: string, limit: number, windowMs: number): void {
 }
 
 export function requirePermission(caller: Caller, perm: Permission): void {
+  if (caller.apiKeyScopes) {
+    if (!apiKeyAllows(caller.apiKeyScopes, perm)) {
+      throw new ApiError(403, "SCOPE_FORBIDDEN", "This API key does not have the required scope for this action.");
+    }
+    return;
+  }
   if (caller.supportAccess && caller.isPlatformAdmin) return;
   if (!can(caller.role, perm)) {
     throw new ApiError(403, "FORBIDDEN", "Your role does not allow this action.");
+  }
+}
+
+// Workspace owners, admins and platform support staff can manage settings.
+export function requireWorkspaceAdmin(caller: Caller, message: string): void {
+  if (caller.supportAccess && caller.isPlatformAdmin) return;
+  if (caller.role !== "owner" && caller.role !== "admin") {
+    throw new ApiError(403, "FORBIDDEN", message);
   }
 }
 

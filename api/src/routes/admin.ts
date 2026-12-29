@@ -19,14 +19,14 @@ import { withId, idOf } from "../lib/firebase";
 import { requireCaller } from "../lib/auth";
 import { requirePlatformOwner } from "../lib/admin-auth";
 import { bumpStats, createNotification } from "../lib/access";
-import { DEFAULT_CONFIG, getConfig, mergeReferralConfig, type PlatformConfig } from "../lib/config";
+import { DEFAULT_CONFIG, getConfig, mergeEnrichmentConfig, mergeFieldPrices, mergeFreePlan, mergeReferralConfig, type PlatformConfig } from "../lib/config";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
 
 const app = new Hono<AppEnv>();
 
 async function requireAdmin(c: AppContext): Promise<Caller> {
   const caller = await requireCaller(c);
-  if (!caller.isPlatformAdmin || caller.supportAccess) {
+  if (!caller.isPlatformAdmin || (caller.supportAccess && !caller.isPlatformOwner)) {
     throw new ApiError(403, "FORBIDDEN", "Platform administrator access is required.");
   }
   return caller;
@@ -69,8 +69,18 @@ app.get("/admin/overview", async (c) => {
   let openTickets = 0;
   let partners = 0;
   let transactions = 0;
+  let pendingWithdrawals = 0;
+  let approvedPartnerLeads = 0;
   try {
     users = await runCount(c.env, { from: [{ collectionId: "users" }] });
+    pendingWithdrawals = await runCount(c.env, {
+      from: [{ collectionId: "partner_withdrawals" }],
+      where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "pending" } } },
+    });
+    approvedPartnerLeads = await runCount(c.env, {
+      from: [{ collectionId: "partner_leads" }],
+      where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "approved" } } },
+    });
     openTickets = await runCount(c.env, {
       from: [{ collectionId: "support_tickets" }],
       where: {
@@ -109,6 +119,12 @@ app.get("/admin/overview", async (c) => {
       revenueRecorded: Number(stats.revenueRecorded || 0),
       tickets: Number(stats.tickets || 0),
       openTickets,
+      pendingWithdrawals,
+      approvedPartnerLeads,
+      retainedCredits: Number(stats.retainedCredits || 0),
+      partnerCommissionUnits: Number(stats.partnerCommissions || 0),
+      freePlanUsers: orgs.filter((o) => String(o.planId || "") === "free").length,
+      paidPlanUsers: orgs.filter((o) => String(o.planId || "") !== "free").length,
     },
     orgs,
     config,
@@ -155,6 +171,89 @@ app.get("/admin/analytics", async (c) => {
       exportLimitPerDay: config.exportLimitPerDay,
     },
   });
+});
+
+// ---------------------------------------------------------------------------
+// Super Admin audited account switcher (view-as organisation)
+// ---------------------------------------------------------------------------
+
+app.post("/admin/view-as", async (c) => {
+  const owner = await requirePlatformOwner(c);
+  const body = z.object({ orgId: z.string().min(1).nullable() }).parse(await c.req.json().catch(() => ({})));
+  if (!body.orgId) {
+    const currentOrgId = c.req.header("X-Support-Org") || owner.orgId || "";
+    if (currentOrgId) {
+      const grantDoc = await getDoc(c.env, `orgs/${currentOrgId}/support_grants/${owner.uid}`);
+      if (grantDoc && !grantDoc.data.revokedAt) {
+        await commit(c.env, [
+          updateWrite(c.env, `orgs/${currentOrgId}/support_grants/${owner.uid}`, { revokedAt: nowIso() }),
+          createWrite(c.env, `orgs/${currentOrgId}/audit_logs/${randomId("aud")}`, {
+            actorId: owner.uid,
+            actorEmail: owner.email,
+            action: "superadmin.view_as_stopped",
+            target: currentOrgId,
+            meta: {},
+            createdAt: nowIso(),
+          }),
+        ]);
+      }
+    }
+    await platformAudit(c.env, owner, "superadmin.view_as_stopped", currentOrgId, {});
+    return c.json({ ok: true, active: false });
+  }
+  const orgDoc = await getDoc(c.env, `orgs/${body.orgId}`);
+  if (!orgDoc) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
+  await platformAudit(c.env, owner, "superadmin.view_as_started", body.orgId, { orgName: orgDoc.data.name });
+  await commit(c.env, [
+    updateWrite(c.env, `orgs/${body.orgId}/support_grants/${owner.uid}`, {
+      uid: owner.uid,
+      email: owner.email,
+      reason: "Super Admin view-as (audited account switcher)",
+      kind: "superadmin_view_as",
+      createdAt: now,
+      expiresAt,
+      createdBy: owner.uid,
+    }),
+    createWrite(c.env, `orgs/${body.orgId}/audit_logs/${randomId("aud")}`, {
+      actorId: owner.uid,
+      actorEmail: owner.email,
+      action: "superadmin.view_as_started",
+      target: body.orgId,
+      meta: { orgName: String(orgDoc.data.name || ""), expiresAt },
+      createdAt: now,
+    }),
+  ]);
+  return c.json({ ok: true, active: true, org: { id: body.orgId, name: String(orgDoc.data.name || "") } });
+});
+
+// Correct a partner's display name or public code. Internal partner IDs and
+// historical attribution stay unchanged.
+app.patch("/admin/partners/:id/profile", async (c) => {
+  const admin = await requireAdmin(c);
+  const id = c.req.param("id");
+  const body = z
+    .object({
+      name: z.string().trim().min(2).max(120).optional(),
+      partnerCode: z.string().trim().regex(/^[A-Za-z0-9_-]{3,24}$/).optional(),
+    })
+    .parse(await c.req.json().catch(() => ({})));
+  if (!body.name && !body.partnerCode) throw new ApiError(400, "NO_CHANGES", "Enter a display name or public partner code.");
+  const doc = await getDoc(c.env, `partners/${id}`);
+  if (!doc) throw new ApiError(404, "NOT_FOUND", "Partner not found.");
+  const updates: Record<string, unknown> = { updatedAt: nowIso() };
+  if (body.name) updates.name = body.name;
+  if (body.partnerCode) {
+    const code = body.partnerCode.toUpperCase();
+    const all = await listCollection(c.env, "partners", 500);
+    const clash = all.docs.find((d) => idOf(d) !== id && String(d.data.partnerCode || "").toUpperCase() === code);
+    if (clash) throw new ApiError(409, "PARTNER_CODE_TAKEN", "That public partner code is already in use.");
+    updates.partnerCode = code;
+  }
+  await commit(c.env, [updateWrite(c.env, `partners/${id}`, updates, { updateTime: doc.updateTime })]);
+  await platformAudit(c.env, admin, "partner.profile_corrected", id, updates);
+  return c.json({ ok: true, ...updates });
 });
 
 // ---------------------------------------------------------------------------
@@ -526,6 +625,9 @@ app.post("/admin/admins", async (c) => {
   if (rows.length === 0) throw new ApiError(404, "USER_NOT_FOUND", "That email must sign in to V-Base once before it can be made a platform administrator.");
   const uid = rows[0].id;
   const existing = await getDoc(c.env, `platform_admins/${uid}`);
+  if (body.role === "owner" && !(existing?.data.active === true && existing.data.role === "owner")) {
+    throw new ApiError(403, "SINGLE_SUPER_ADMIN", "Only the original platform owner is Super Admin. New platform administrators get admin access only.");
+  }
   if (existing?.data.active === true && existing.data.role === "owner" && body.role !== "owner") {
     const list = await listCollection(c.env, "platform_admins", 100);
     const owners = list.docs.filter((d) => d.data.active === true && d.data.role === "owner");
@@ -533,20 +635,21 @@ app.post("/admin/admins", async (c) => {
       throw new ApiError(400, "LAST_OWNER", "At least one platform owner must remain.");
     }
   }
+  const safeRole = body.role === "owner" ? "owner" : "admin";
   await commit(c.env, [
     updateWrite(c.env, `platform_admins/${uid}`, {
       uid,
       email,
       note: body.note,
-      role: body.role,
+      role: safeRole,
       active: true,
       createdAt: existing?.data.createdAt || nowIso(),
       updatedAt: nowIso(),
       createdBy: admin.uid,
     }),
   ]);
-  await platformAudit(c.env, admin, "admin.granted", uid, { email, note: body.note, role: body.role });
-  return c.json({ ok: true, uid, role: body.role });
+  await platformAudit(c.env, admin, "admin.granted", uid, { email, note: body.note, role: safeRole });
+  return c.json({ ok: true, uid, role: safeRole });
 });
 
 app.delete("/admin/admins/:uid", async (c) => {
@@ -558,6 +661,9 @@ app.delete("/admin/admins/:uid", async (c) => {
   if (!target) throw new ApiError(404, "NOT_FOUND", "Platform administrator not found.");
   const active = list.docs.filter((d) => d.data.active === true);
   const activeOwners = active.filter((d) => d.data.role === "owner");
+  if (target.data.active === true && target.data.role === "owner") {
+    throw new ApiError(403, "OWNER_PROTECTED", "The original Super Admin owner cannot be revoked.");
+  }
   if (target.data.active === true && target.data.role === "owner" && activeOwners.length <= 1) {
     throw new ApiError(400, "LAST_OWNER", "At least one platform owner must remain.");
   }
@@ -594,6 +700,42 @@ const ConfigSchema = z.object({
   supportHours: z.string().trim().max(120).optional(),
   supportNote: z.string().trim().max(500).optional(),
   unlockCost: z.number().int().min(0).max(10_000).optional(),
+  fieldPrices: z
+    .object({
+      fullName: z.number().int().min(0).max(10_000).optional(),
+      email: z.number().int().min(0).max(10_000).optional(),
+      phone: z.number().int().min(0).max(10_000).optional(),
+      linkedin: z.number().int().min(0).max(10_000).optional(),
+    })
+    .optional(),
+  freePlan: z
+    .object({
+      enabled: z.boolean().optional(),
+      monthlyCredits: z.number().int().min(0).max(100_000).optional(),
+      seats: z.number().int().min(1).max(1000).optional(),
+      savedLeads: z.number().int().min(0).max(100_000).optional(),
+      searchLimitPerDay: z.number().int().min(1).max(100_000).optional(),
+      unlockLimitPerDay: z.number().int().min(1).max(100_000).optional(),
+    })
+    .optional(),
+  enrichment: z
+    .object({
+      fieldPrices: z
+        .object({
+          email: z.number().int().min(0).max(10_000).optional(),
+          phone: z.number().int().min(0).max(10_000).optional(),
+          linkedin: z.number().int().min(0).max(10_000).optional(),
+          website: z.number().int().min(0).max(10_000).optional(),
+          company: z.number().int().min(0).max(10_000).optional(),
+          jobTitle: z.number().int().min(0).max(10_000).optional(),
+          location: z.number().int().min(0).max(10_000).optional(),
+          industry: z.number().int().min(0).max(10_000).optional(),
+          companySize: z.number().int().min(0).max(10_000).optional(),
+        })
+        .optional(),
+      verificationPolicy: z.enum(["format_valid", "verified_only"]).optional(),
+    })
+    .optional(),
   categoryCosts: z.record(z.string(), z.number().int().min(0).max(10_000)).optional(),
   starterCredits: z.number().int().min(0).max(100_000).optional(),
   starterPlanId: z.string().max(60).optional(),
@@ -663,6 +805,16 @@ app.put("/admin/config", async (c) => {
   const next: PlatformConfig = {
     ...current,
     ...body,
+    fieldPrices: mergeFieldPrices(body.fieldPrices ?? current.fieldPrices),
+    freePlan: mergeFreePlan(body.freePlan ?? current.freePlan),
+    enrichment: mergeEnrichmentConfig(
+      body.enrichment
+        ? {
+            fieldPrices: { ...current.enrichment.fieldPrices, ...(body.enrichment.fieldPrices || {}) },
+            verificationPolicy: body.enrichment.verificationPolicy ?? current.enrichment.verificationPolicy,
+          }
+        : current.enrichment
+    ),
     categoryCosts: body.categoryCosts ?? current.categoryCosts,
     modules: { ...current.modules, ...(body.modules || {}) },
     maintenance: body.maintenance ?? current.maintenance,
