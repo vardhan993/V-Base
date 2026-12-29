@@ -6,7 +6,6 @@
 
 import { isAuthenticated } from "../shared/auth";
 import { api } from "../shared/api";
-import { getStorage, STORAGE_KEYS } from "../shared/storage";
 import type { CapturedProspect } from "../shared/types";
 
 declare global {
@@ -38,13 +37,6 @@ if (window.__vbaseFloatingLoaded) {
   });
 }
 
-interface Captured extends CapturedProspect {}
-
-function text(sel: string): string {
-  const el = document.querySelector(sel);
-  return (el?.textContent || "").trim();
-}
-
 function meta(name: string): string {
   const el = document.querySelector(`meta[name="${name}"], meta[property="${name}"]`);
   return (el?.getAttribute("content") || "").trim();
@@ -65,8 +57,8 @@ function isLinkedIn(): boolean {
   return /linkedin\.com/.test(location.hostname);
 }
 
-function linkedInExtract(): Partial<Captured> {
-  const out: Partial<Captured> = {};
+function linkedInExtract(): Partial<CapturedProspect> {
+  const out: Partial<CapturedProspect> = {};
   const nameEl = document.querySelector("h1");
   if (nameEl) out.fullName = nameEl.textContent?.trim();
   const subtitle = document.querySelector(".text-body-medium, .pv-text-details__left-panel .text-body-medium");
@@ -82,8 +74,8 @@ function linkedInExtract(): Partial<Captured> {
   return out;
 }
 
-function genericExtract(): Partial<Captured> {
-  const out: Partial<Captured> = {};
+function genericExtract(): Partial<CapturedProspect> {
+  const out: Partial<CapturedProspect> = {};
   const h1 = document.querySelector("h1");
   if (h1) out.fullName = h1.textContent?.trim().slice(0, 120);
   const ogSite = meta("og:site_name");
@@ -108,14 +100,14 @@ function genericExtract(): Partial<Captured> {
   return out;
 }
 
-function extract(): Captured {
-  const base: Partial<Captured> = isLinkedIn() ? linkedInExtract() : genericExtract();
-  const out: Captured = {
+function extract(): CapturedProspect {
+  const base: Partial<CapturedProspect> = isLinkedIn() ? linkedInExtract() : genericExtract();
+  const out: CapturedProspect = {
     sourceUrl: location.href,
     capturedAt: new Date().toISOString(),
     ...base,
   };
-  for (const k of Object.keys(out) as (keyof Captured)[]) {
+  for (const k of Object.keys(out) as (keyof CapturedProspect)[]) {
     if (out[k] === "" || out[k] === undefined) delete (out as any)[k];
   }
   return out;
@@ -126,11 +118,8 @@ async function initFloating() {
   const eligible = !!(data.fullName || data.company || data.email || data.phone);
   if (!eligible) return;
 
-  // avoid duplicate host
-  const HOST_ID = "vbase-floating-root";
-  if (document.getElementById(HOST_ID)) return;
   const host = document.createElement("div");
-  host.id = HOST_ID;
+  host.id = "vbase-floating-root";
   host.style.all = "initial";
   document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
@@ -243,9 +232,6 @@ async function initFloating() {
   }
 
   async function enrich() {
-    try {
-      // no-op storage touch
-    } catch {}
     await chrome.storage.local.set({ "vbase:lastCapture": data });
     chrome.runtime.sendMessage({ type: "VBASE_OPEN_SIDE_PANEL" });
     msg = "Opened side panel.";

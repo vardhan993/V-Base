@@ -1238,22 +1238,20 @@ export async function reverseLedgerEntry(
       reason: reason.trim().slice(0, 300),
       createdAt: now,
     };
+    const orgPatch: Record<string, unknown> = { creditBalance: newBalance, updatedAt: now };
+    if (isCustReferralPurchase) {
+      if (isCustRecurring) {
+        const currentCount = Number((orgData as unknown as Record<string, unknown>).referralRenewalCount || 0);
+        const newCount = Math.max(0, currentCount - 1);
+        orgPatch.referralRenewalCount = newCount;
+        orgPatch.referralStatus = newCount > 0 ? "active_subscription" : "cancelled";
+      } else {
+        orgPatch.referralStatus = "refunded";
+      }
+    }
     const writes: Write[] = [
       walletDoc ? updateWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }, { updateTime: walletDoc.updateTime }) : createWrite(env, `orgs/${orgId}/wallet/current`, { ...wallet, balance: newBalance, updatedAt: now }),
-      updateWrite(env, `orgs/${orgId}`, (() => {
-        const patch: Record<string, unknown> = { creditBalance: newBalance, updatedAt: now };
-        if (isCustReferralPurchase) {
-          if (isCustRecurring) {
-            const currentCount = Number((orgData as unknown as Record<string, unknown>).referralRenewalCount || 0);
-            const newCount = Math.max(0, currentCount - 1);
-            patch.referralRenewalCount = newCount;
-            patch.referralStatus = newCount > 0 ? "active_subscription" : "cancelled";
-          } else {
-            patch.referralStatus = "refunded";
-          }
-        }
-        return patch;
-      })(), { updateTime: orgDoc.updateTime }),
+      updateWrite(env, `orgs/${orgId}`, orgPatch, { updateTime: orgDoc.updateTime }),
       createWrite(env, `orgs/${orgId}/credit_ledger/${reversalId}`, entry as unknown as Record<string, unknown>),
       financialTxWrite(env, {
         id: `ft_${reversalId}`,
