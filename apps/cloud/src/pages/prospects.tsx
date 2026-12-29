@@ -110,7 +110,7 @@ function ProspectCard({
   const allUnlocked = fields.length >= FIELD_ORDER.length;
   const minPrice = Math.min(...FIELD_ORDER.map((f) => fieldPrices[f] ?? 0));
   return (
-    <Card className={cn("flex flex-col p-4 transition-shadow hover:shadow-md", selected && "ring-2 ring-indigo-500/40")}>
+    <Card className={cn("flex min-w-0 flex-col overflow-hidden p-4 transition-shadow hover:shadow-md", selected && "ring-2 ring-indigo-500/40")}>
       <div className="flex items-start gap-3">
         <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600" aria-label={`Select ${prospect.maskedName}`} />
         <button onClick={onOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700" aria-label="Open prospect preview">
@@ -154,27 +154,27 @@ function ProspectCard({
         <p className="flex items-center gap-2 text-slate-600">
           <Mail className="h-3.5 w-3.5 text-slate-400" />
           {fields.includes("email") && unlockedContact?.email ? (
-            <a href={`mailto:${unlockedContact.email}`} className="truncate hover:text-indigo-700">{unlockedContact.email}</a>
+            <a href={`mailto:${unlockedContact.email}`} className="min-w-0 truncate hover:text-indigo-700">{unlockedContact.email}</a>
           ) : (
-            <span className="font-mono">{prospect.hasEmail ? prospect.emailMasked : "Not available"}</span>
+            <span className="min-w-0 truncate font-mono">{prospect.hasEmail ? prospect.emailMasked : "Not available"}</span>
           )}
           {prospect.hasEmail && !fields.includes("email") && <Badge tone="indigo" className="ml-auto">{fieldPrices.email} cr</Badge>}
         </p>
         <p className="flex items-center gap-2 text-slate-600">
           <Phone className="h-3.5 w-3.5 text-slate-400" />
           {fields.includes("phone") && unlockedContact?.phone ? (
-            <a href={`tel:${unlockedContact.phone}`} className="truncate hover:text-indigo-700">{unlockedContact.phone}</a>
+            <a href={`tel:${unlockedContact.phone}`} className="min-w-0 truncate hover:text-indigo-700">{unlockedContact.phone}</a>
           ) : (
-            <span className="font-mono">{prospect.hasPhone ? prospect.phoneMasked : "Not available"}</span>
+            <span className="min-w-0 truncate font-mono">{prospect.hasPhone ? prospect.phoneMasked : "Not available"}</span>
           )}
           {prospect.hasPhone && !fields.includes("phone") && <Badge tone="indigo" className="ml-auto">{fieldPrices.phone} cr</Badge>}
         </p>
         <p className="flex items-center gap-2 text-slate-600">
           <Link2 className="h-3.5 w-3.5 text-slate-400" />
           {fields.includes("linkedin") && unlockedContact?.linkedinUrl ? (
-            <a href={unlockedContact.linkedinUrl} target="_blank" rel="noreferrer" className="truncate hover:text-indigo-700">{unlockedContact.linkedinUrl}</a>
+            <a href={unlockedContact.linkedinUrl} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:text-indigo-700">{unlockedContact.linkedinUrl}</a>
           ) : (
-            <span className="truncate font-mono">{prospect.hasLinkedIn ? prospect.linkedinMasked : "Not available"}</span>
+            <span className="min-w-0 truncate font-mono">{prospect.hasLinkedIn ? prospect.linkedinMasked : "Not available"}</span>
           )}
           {prospect.hasLinkedIn && !fields.includes("linkedin") && <Badge tone="indigo" className="ml-auto">{fieldPrices.linkedin} cr</Badge>}
         </p>
@@ -349,7 +349,7 @@ export function ProspectsPage() {
   const toggleField = (f: ContactField) => {
     setSelectedFields((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
   };
-  const selectedTotal = selectedFields.reduce((sum, f) => sum + (fieldPrices[f] ?? 0), 0);
+  const selectedTotal = selectedFields.reduce((sum, f) => sum + (me?.unlimitedCredits ? 0 : (fieldPrices[f] ?? 0)), 0);
   const confirmUnlock = async () => {
     if (!unlockTarget || selectedFields.length === 0) return;
     const p = unlockTarget;
@@ -483,7 +483,7 @@ export function ProspectsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Discover prospects</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Preview masked profiles for free. Unlocking reveals contact details for your whole workspace and costs {me?.platform.unlockCost ?? 5} credits per prospect.
+            Preview masked profiles for free. Unlocking reveals contact details for your whole workspace; each field has its own credit price, shown before you confirm.
           </p>
         </div>
         <div className="flex gap-2">
@@ -643,7 +643,7 @@ export function ProspectsPage() {
       </div>
 
       {loading && !data ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-72" />)}
         </div>
       ) : data && data.prospects.length === 0 ? (
@@ -653,7 +653,7 @@ export function ProspectsPage() {
           body="Try a different word, remove a filter or clear the quick filters. The prospect database is filled by the platform administrator from imported business data."
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {data?.prospects.map((p) => (
             <ProspectCard
               key={p.id}
@@ -729,10 +729,12 @@ export function ProspectsPage() {
                 );
               })}
             </div>
-            {canUnlock ? (
+            {canUnlock && (unlockedFieldsMap[detail.id] || []).length < fieldsFor(detail).length ? (
               <Button className="w-full" loading={unlockingId === detail.id} onClick={() => { openUnlock(detail); }}>
                 <Unlock className="h-4 w-4" /> Choose fields to unlock
               </Button>
+            ) : canUnlock ? (
+              <Alert tone="success">All available contact fields are already unlocked for this prospect.</Alert>
             ) : (
               <Alert tone="warning">Your role is read-only. Ask a workspace manager to unlock this prospect.</Alert>
             )}
@@ -807,9 +809,9 @@ export function ProspectsPage() {
             })}
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
               <span className="font-semibold text-slate-600">Total before confirming</span>
-              <span className="text-lg font-black text-slate-900">{me?.unlimitedCredits ? "Owner · free" : `${selectedTotal} credits`}</span>
+              <span className="text-lg font-black text-slate-900">{selectedTotal} credits{me?.unlimitedCredits ? " (owner access)" : ""}</span>
             </div>
-            <p className="text-xs text-slate-400">Wallet balance: {balance.toLocaleString()} credits. Only the selected fields are revealed and charged.</p>
+            <p className="text-xs text-slate-400">{me?.unlimitedCredits ? "Unlimited credits available." : `Wallet balance: ${balance.toLocaleString()} credits.`} Only the selected fields are revealed and charged.</p>
           </div>
         )}
       </Modal>

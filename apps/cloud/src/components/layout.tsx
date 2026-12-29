@@ -404,7 +404,7 @@ export function AppLayout() {
               {unlimitedCredits ? "Unlimited credits" : `${balance.toLocaleString()} credits`}
             </NavLink>
             <LanguageSwitcher className="hidden md:block" />
-            <ThemeToggle className="hidden sm:inline-flex" />
+            <ThemeToggle className="inline-flex" />
             <NotificationsBell />
             <div className="relative">
               <button onClick={() => setUserMenu((o) => !o)} className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-slate-100" aria-label="Account menu">
@@ -426,6 +426,10 @@ export function AppLayout() {
                     </div>
                     <div className="px-3 py-2 md:hidden">
                       <LanguageSwitcher className="w-full" />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 md:hidden">
+                      <span className="text-xs font-semibold text-slate-500">Theme</span>
+                      <ThemeToggle />
                     </div>
                     {me.partner && (
                       <NavLink to="/partner" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-indigo-700 hover:bg-indigo-50" onClick={() => setUserMenu(false)}>
