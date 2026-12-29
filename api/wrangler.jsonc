@@ -7,9 +7,9 @@
   // Retries due webhook deliveries every 5 minutes (free plan cron trigger).
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
-    "FIREBASE_PROJECT_ID": "REPLACE_WITH_FIREBASE_PROJECT_ID",
-    "ALLOWED_ORIGINS": "http://localhost:5174",
-    "ENVIRONMENT": "development"
+    "FIREBASE_PROJECT_ID": "v-basedb",
+    "ALLOWED_ORIGINS": "https://v-basedb.web.app,http://localhost:5174",
+    "ENVIRONMENT": "production"
   }
   // Secrets (never put in this file or in git):
   //   wrangler secret put FIREBASE_SERVICE_ACCOUNT
