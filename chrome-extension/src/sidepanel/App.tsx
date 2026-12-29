@@ -90,6 +90,34 @@ function CaptureTab({ me }: { me: MeResponse | null }) {
   const [crmMatch, setCrmMatch] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  useEffect(() => {
+    (async () => {
+      try {
+        const last = await getStorage<CapturedProspect>("vbase:lastCapture");
+        if (last) {
+          setCapture(last);
+          setEditing({ ...last });
+          // duplicate check
+          try {
+            if (last.company) {
+              const search = await api.get<{ prospects: Prospect[] }>(`/prospects?company=${encodeURIComponent(last.company)}&pageSize=5`);
+              const found = search.prospects?.find((p) => p.company?.toLowerCase() === (last.company || "").toLowerCase());
+              if (found) setDup(found);
+            }
+          } catch {}
+          try {
+            const q = last.fullName || last.email || "";
+            if (q) {
+              const r = await api.get<{ items: any[] }>(`/crm/contacts?q=${encodeURIComponent(q)}&pageSize=5`);
+              const found = (r.items || []).find((c: any) => (last.fullName && String(c.fullName || "").toLowerCase() === String(last.fullName).toLowerCase()) || (last.email && c.email === last.email));
+              if (found) setCrmMatch(found);
+            }
+          } catch {}
+          chrome.storage.local.remove("vbase:lastCapture");
+        }
+      } catch {}
+    })();
+  }, []);
 
   async function doCapture() {
     setMsg("");
