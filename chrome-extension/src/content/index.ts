@@ -6,6 +6,7 @@
 
 import { isAuthenticated } from "../shared/auth";
 import { api } from "../shared/api";
+import { enqueueCapture } from "../shared/offlineQueue";
 import type { CapturedProspect } from "../shared/types";
 
 declare global {
@@ -219,7 +220,13 @@ async function initFloating() {
       const r = await api.post<{ id: string; item: any }>("/crm/contacts", body);
       msg = `Saved to CRM: ${r.id}`;
     } catch (e: any) {
-      if (e?.code === "DUPLICATE") {
+      if (!navigator.onLine || e?.status === 0) {
+        const stored = await chrome.storage.local.get(["vbase:user", "vbase:org"]);
+        const userId = (stored["vbase:user"] as any)?.uid || "";
+        const orgId = (stored["vbase:org"] as any)?.id || "";
+        await enqueueCapture(data, userId, orgId);
+        msg = "Saved to offline queue. It will sync when online.";
+      } else if (e?.code === "DUPLICATE") {
         crmMatch = e.details?.duplicate || crmMatch;
         msg = "Duplicate detected in CRM.";
       } else {

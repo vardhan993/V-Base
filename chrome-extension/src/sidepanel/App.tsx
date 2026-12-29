@@ -4,8 +4,9 @@ import { isAuthenticated, signOut } from "../shared/auth";
 import { api } from "../shared/api";
 import { getStorage, setStorage, STORAGE_KEYS } from "../shared/storage";
 import type { MeResponse, Prospect, ContactDetails, CapturedProspect } from "../shared/types";
+import { getOfflineQueue, removeQueueItem, updateQueueItem, syncQueue, enqueueCapture, type QueueItem, type QueueStatus } from "../shared/offlineQueue";
 
-const TABS = ["capture", "enrich", "crm", "wallet", "settings", "analytics"] as const;
+const TABS = ["capture", "enrich", "crm", "wallet", "settings", "analytics", "queue"] as const;
 type Tab = typeof TABS[number];
 
 export default function App() {
@@ -66,7 +67,7 @@ export default function App() {
       <nav className="flex gap-1 px-2 py-2 border-b border-slate-800 overflow-x-auto">
         {TABS.map((tb) => (
           <button key={tb} onClick={() => setTab(tb)} className={`px-3 py-1 rounded-md text-xs whitespace-nowrap ${tab === tb ? "bg-indigo-600 text-white" : "text-slate-300 hover:bg-slate-800"}`}>
-            {t(`nav.${tb === "capture" ? "capture" : tb === "enrich" ? "enrich" : tb === "crm" ? "crm" : tb === "wallet" ? "wallet" : tb === "settings" ? "settings" : "analytics"}`)}
+            {t(`nav.${tb === "capture" ? "capture" : tb === "enrich" ? "enrich" : tb === "crm" ? "crm" : tb === "wallet" ? "wallet" : tb === "settings" ? "settings" : tb === "analytics" ? "analytics" : "queue"}`)}
           </button>
         ))}
       </nav>
@@ -77,6 +78,7 @@ export default function App() {
         {tab === "wallet" && <WalletTab me={me} />}
         {tab === "settings" && <SettingsTab me={me} lang={lang} setLang={setLang} />}
         {tab === "analytics" && <AnalyticsTab me={me} />}
+        {tab === "queue" && <QueueTab me={me} />}
       </main>
     </div>
   );
@@ -158,7 +160,10 @@ function CaptureTab({ me }: { me: MeResponse | null }) {
       const r = await api.post<{ id: string; item: any }>("/crm/contacts", body);
       setMsg(`Saved to CRM: ${r.id}`);
     } catch (e: any) {
-      if (e?.code === "DUPLICATE") {
+      if (!navigator.onLine || e?.status === 0) {
+        await enqueueCapture(editing as any, me?.user?.uid || "", me?.org?.id || "");
+        setMsg("Saved to offline queue. It will sync when online.");
+      } else if (e?.code === "DUPLICATE") {
         setCrmMatch(e.details?.duplicate);
         setMsg("Duplicate detected in CRM.");
       } else {
@@ -436,6 +441,126 @@ function AnalyticsTab({ me }: { me: MeResponse | null }) {
           ))}
         </div>
       ) : <div className="text-xs">{t("common.loading")}</div>}
+    </div>
+  );
+}
+function QueueTab({ me }: { me: MeResponse | null }) {
+  const { t } = useI18n();
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editData, setEditData] = useState<CapturedProspect | null>(null);
+
+  async function load() {
+    setLoading(true);
+    try {
+      setItems(await getOfflineQueue());
+    } catch (e: any) {
+      setMsg(e?.message || "Failed to load queue");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    if (navigator.onLine) {
+      void (async () => {
+        const r = await syncQueue(me);
+        if (r.synced || r.duplicates || r.failed) {
+          setMsg(`Synced ${r.synced}, duplicates ${r.duplicates}, failed ${r.failed}.`);
+        }
+        await load();
+      })();
+    }
+  }, []);
+
+  async function handleSync() {
+    setLoading(true);
+    setMsg("");
+    try {
+      const r = await syncQueue(me);
+      setMsg(`Synced ${r.synced}, duplicates ${r.duplicates}, failed ${r.failed}.`);
+      await load();
+    } catch (e: any) {
+      setMsg(e?.message || "Sync failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDelete(localId: string) {
+    await removeQueueItem(localId);
+    await load();
+  }
+
+  function startEdit(item: QueueItem) {
+    setEditingId(item.localId);
+    setEditData({ ...item.data });
+  }
+
+  async function saveEdit() {
+    if (!editingId || !editData) return;
+    await updateQueueItem(editingId, { data: editData });
+    setEditingId(null);
+    setEditData(null);
+    await load();
+  }
+
+  const statusColor = (s: QueueStatus) => {
+    if (s === "synced") return "text-green-400";
+    if (s === "duplicate") return "text-amber-300";
+    if (s === "failed" || s === "needs_review") return "text-red-400";
+    if (s === "syncing") return "text-cyan-300";
+    return "text-slate-300";
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-semibold">Offline capture queue</div>
+        <div className="flex gap-2">
+          <button className="btn-ghost text-xs" onClick={load} disabled={loading}>Refresh</button>
+          <button className="btn-primary text-xs" onClick={handleSync} disabled={loading || !navigator.onLine}>
+            {loading ? t("common.loading") : "Sync now"}
+          </button>
+        </div>
+      </div>
+      {!navigator.onLine && <div className="text-xs text-amber-300">You are offline. Items will sync when online.</div>}
+      {msg && <div className="text-xs text-cyan-300">{msg}</div>}
+      {loading && <div className="text-xs">{t("common.loading")}</div>}
+      <div className="space-y-2">
+        {items.map((item) => (
+          <div key={item.localId} className="card p-3 space-y-2">
+            {editingId === item.localId && editData ? (
+              <>
+                <input className="input" value={editData.fullName || ""} onChange={(e) => setEditData({ ...editData, fullName: e.target.value })} placeholder="Full name" />
+                <input className="input" value={editData.company || ""} onChange={(e) => setEditData({ ...editData, company: e.target.value })} placeholder="Company" />
+                <input className="input" value={editData.email || ""} onChange={(e) => setEditData({ ...editData, email: e.target.value })} placeholder="Email" />
+                <input className="input" value={editData.phone || ""} onChange={(e) => setEditData({ ...editData, phone: e.target.value })} placeholder="Phone" />
+                <div className="flex gap-2">
+                  <button className="btn-primary flex-1 text-xs" onClick={saveEdit}>Save</button>
+                  <button className="btn-ghost flex-1 text-xs" onClick={() => { setEditingId(null); setEditData(null); }}>Cancel</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-semibold text-sm">{item.data.fullName || "Unnamed prospect"}</div>
+                <div className="text-xs text-slate-400">{item.data.title || ""} {item.data.company ? `at ${item.data.company}` : ""}</div>
+                <div className="text-xs text-slate-500">{item.sourceUrl}</div>
+                <div className={`text-xs ${statusColor(item.syncStatus)}`}>Status: {item.syncStatus}{item.serverId ? ` (${item.serverId})` : ""}</div>
+                {item.lastError && <div className="text-xs text-red-400">{item.lastError}</div>}
+                <div className="flex gap-2 pt-1">
+                  <button className="btn-ghost text-xs" onClick={() => startEdit(item)}>Edit</button>
+                  <button className="btn-ghost text-xs" onClick={() => handleDelete(item.localId)}>Delete</button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+        {items.length === 0 && !loading && <div className="text-xs text-slate-500">No queued captures.</div>}
+      </div>
     </div>
   );
 }
