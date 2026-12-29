@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Database, Download, FileSpreadsheet, RefreshCw, Upload, XCircle } from "lucide-react";
 import { api, makeIdempotencyKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { Alert, Badge, Button, Card, Field, PageHeader, Select } from "@/components/ui";
 import { cn, formatDate } from "@/lib/utils";
@@ -139,6 +140,7 @@ function statusTone(status: string): "green" | "amber" | "red" | "slate" | "indi
 
 export function EnrichPage() {
   const { me, refreshMe } = useAuth();
+  const { t } = useI18n();
   const [config, setConfig] = useState<{ fields: EnrichFieldDef[]; inputFields: InputFieldDef[]; providers: { note: string }; limits: { previewRows: number; processRows: number } } | null>(null);
   const [fileRows, setFileRows] = useState<Record<string, string>[]>([]);
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
@@ -301,8 +303,8 @@ export function EnrichPage() {
   if (roles === "viewer") {
     return (
       <div>
-        <PageHeader title="CRM Enrich" subtitle="Upload a CSV and enrich missing business fields." />
-        <Alert tone="warning" title="Read-only role">Your role can view CRM data but cannot run enrichment jobs.</Alert>
+        <PageHeader title={t("enrich.title")} subtitle={t("enrich.subtitle")} />
+        <Alert tone="warning" title={t("enrich.readonlyTitle")}>{t("enrich.readonlyNotice")}</Alert>
       </div>
     );
   }
@@ -310,11 +312,11 @@ export function EnrichPage() {
   return (
     <div>
       <PageHeader
-        title="CRM Enrich"
-        subtitle="Upload a CSV, map columns, detect duplicates and enrich missing business fields. Credits are reserved first and unused credits are refunded automatically."
+        title={t("enrich.title")}
+        subtitle={t("enrich.subtitle")}
         actions={
           job ? (
-            <Button variant="outline" onClick={reset}><RefreshCw className="h-4 w-4" /> New job</Button>
+            <Button variant="outline" onClick={reset}><RefreshCw className="h-4 w-4" /> {t("enrich.newJob")}</Button>
           ) : undefined
         }
       />
@@ -322,7 +324,7 @@ export function EnrichPage() {
       {error && <Alert tone="error" className="mb-4">{error}</Alert>}
 
       {config?.providers.note && (
-        <Alert tone="info" className="mb-4" title="Data sources">
+        <Alert tone="info" className="mb-4" title={t("enrich.sourcesTitle")}>
           {config.providers.note}
         </Alert>
       )}
@@ -335,11 +337,11 @@ export function EnrichPage() {
                 <FileSpreadsheet className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-900">1. Upload CSV</p>
-                <p className="text-xs text-slate-500">Supported columns: first name, last name, full name, company, website, job title, LinkedIn URL, business email, business phone, country, city, industry. Up to {config?.limits.processRows ?? 100} rows per job.</p>
+                <p className="text-sm font-bold text-slate-900">{t("enrich.uploadHeading")}</p>
+                <p className="text-xs text-slate-500">{t("enrich.uploadColumns")} {t("enrich.maxRowsPerJob").replace("{count}", String(config?.limits.processRows ?? 100))}</p>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 px-3.5 py-2 text-sm font-semibold text-white">
-                <Upload className="h-4 w-4" /> Choose CSV
+                <Upload className="h-4 w-4" /> {t("enrich.chooseCsv")}
                 <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void onFile(e.target.files?.[0] || null)} />
               </label>
             </div>
@@ -351,13 +353,13 @@ export function EnrichPage() {
           </Card>
 
           {previewBusy && !preview && (
-            <Card className="mb-4 p-8 text-center text-sm text-slate-500">Validating file and building preview…</Card>
+            <Card className="mb-4 p-8 text-center text-sm text-slate-500">{t("enrich.validating")}</Card>
           )}
 
           {preview && (
             <>
               <Card className="mb-4 p-5">
-                <p className="mb-3 text-sm font-bold text-slate-900">2. Map CSV columns to V-Base fields</p>
+                <p className="mb-3 text-sm font-bold text-slate-900">{t("enrich.mapHeading")}</p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {preview.inputFields.map((f) => (
                     <Field key={f.key} label={f.label}>
@@ -380,9 +382,9 @@ export function EnrichPage() {
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <Button variant="outline" loading={previewBusy} onClick={() => void runPreview(mapping)}>
-                    <RefreshCw className="h-4 w-4" /> Refresh preview with mapping
+                    <RefreshCw className="h-4 w-4" /> {t("enrich.refreshPreview")}
                   </Button>
-                  <p className="text-xs text-slate-400">Preview validates the first 200 rows. Duplicate rows and existing CRM records are skipped and never charged.</p>
+                  <p className="text-xs text-slate-400">{t("enrich.previewNotice")}</p>
                 </div>
               </Card>
 
@@ -407,8 +409,8 @@ export function EnrichPage() {
               </div>
 
               <Card className="mb-4 p-5">
-                <p className="mb-1 text-sm font-bold text-slate-900">3. Choose fields to enrich</p>
-                <p className="mb-3 text-xs text-slate-500">You pay only for fields that are successfully enriched. Fields that cannot be found are not charged; reserved credits for them are refunded.</p>
+                <p className="mb-1 text-sm font-bold text-slate-900">{t("enrich.fieldsHeading")}</p>
+                <p className="mb-3 text-xs text-slate-500">{t("enrich.fieldsNotice")}</p>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {preview.fields.map((f) => {
                     const on = selectedFields.includes(f.key);
@@ -439,11 +441,11 @@ export function EnrichPage() {
                 <div className="mt-4 flex flex-wrap items-center gap-5 text-sm">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                    Overwrite existing values with enriched values
+                    {t("enrich.overwrite")}
                   </label>
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={saveToCrm} onChange={(e) => setSaveToCrm(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                    Save new contacts and companies to CRM (duplicates skipped)
+                    {t("enrich.saveToCrm")}
                   </label>
                 </div>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
@@ -452,14 +454,14 @@ export function EnrichPage() {
                     <p className="text-xs text-indigo-700">Reserved before processing, then refunded for every field that is not enriched. Final charge is shown in the job summary.</p>
                   </div>
                   <Button loading={busy} disabled={fileRows.length === 0 || selectedFields.length === 0} onClick={() => void runProcess()}>
-                    <Database className="h-4 w-4" /> Confirm and enrich {Math.min(fileRows.length, config?.limits.processRows ?? 100)} rows
+                    <Database className="h-4 w-4" /> {t("enrich.confirmButtonRows").replace("{count}", String(Math.min(fileRows.length, config?.limits.processRows ?? 100)))}
                   </Button>
                 </div>
               </Card>
 
               <Card className="mb-4 overflow-hidden">
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                  <p className="text-sm font-bold text-slate-900">Preview (first {Math.min(10, preview.rows.length)} rows)</p>
+                  <p className="text-sm font-bold text-slate-900">{t("enrich.previewHeadingCount").replace("{count}", String(Math.min(10, preview.rows.length)))}</p>
                   <Badge tone="indigo">{preview.verificationPolicy.replace("_", " ")} policy</Badge>
                 </div>
                 <div className="overflow-x-auto">
@@ -534,11 +536,11 @@ export function EnrichPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-bold text-slate-900">Job {job.jobId}</p>
-                <p className="text-xs text-slate-500">Status: {job.status} · Unverified results are format-checked only, not mailbox or phone verified.</p>
+                <p className="text-xs text-slate-500">Status: {job.status} · {t("enrich.jobStatusNotice")}</p>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" onClick={downloadResults}><Download className="h-4 w-4" /> Export enriched CSV</Button>
-                <Button variant="outline" onClick={reset}><RefreshCw className="h-4 w-4" /> New job</Button>
+                <Button variant="outline" onClick={downloadResults}><Download className="h-4 w-4" /> {t("enrich.exportCsv")}</Button>
+                <Button variant="outline" onClick={reset}><RefreshCw className="h-4 w-4" /> {t("enrich.newJob")}</Button>
               </div>
             </div>
           </Card>
@@ -598,7 +600,7 @@ export function EnrichPage() {
           </Card>
         </>
       )}
-      <p className="mt-6 text-[11px] text-slate-400">Jobs are stored in your workspace. Only the first 100 rows are processed per job. Format checks are not proof that an inbox or phone is active.</p>
+      <p className="mt-6 text-[11px] text-slate-400">{t("enrich.footerNotice")}</p>
       {job && <p className="mt-1 text-[11px] text-slate-400">Completed {formatDate(new Date().toISOString())}</p>}
     </div>
   );

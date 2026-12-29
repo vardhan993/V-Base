@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Bot, Search, Send, Sparkles, TerminalSquare } from "lucide-react";
 import { api } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { Alert, Badge, Button, Card, PageHeader, Textarea } from "@/components/ui";
 import { buttonClasses } from "@/components/ui";
@@ -56,19 +57,21 @@ const AGENT_PROMPTS = [
 ];
 
 function FilterBadges({ parsed }: { parsed: ParsedResponse }) {
+  const { t } = useI18n();
   const entries = Object.entries(parsed.filters).filter(([, v]) => v !== undefined && v !== "" && v !== false);
   return (
     <div className="flex flex-wrap gap-1.5">
-      {entries.length === 0 && <span className="text-xs text-slate-400">No structured filters yet.</span>}
+      {entries.length === 0 && <span className="text-xs text-slate-400">{t("ai.noFilters")}</span>}
       {entries.map(([k, v]) => (
         <Badge key={k} tone="indigo">{k}: {String(v)}</Badge>
       ))}
-      {parsed.tokensAny.length > 0 && <Badge tone="blue">role tokens: {parsed.tokensAny.join(", ")}</Badge>}
+      {parsed.tokensAny.length > 0 && <Badge tone="blue">{t("ai.roleTokens")}: {parsed.tokensAny.join(", ")}</Badge>}
     </div>
   );
 }
 
 export function AiAgentPage() {
+  const { t } = useI18n();
   const [buyerText, setBuyerText] = useState("");
   const [buyerBusy, setBuyerBusy] = useState(false);
   const [parsed, setParsed] = useState<ParsedResponse | null>(null);
@@ -111,12 +114,9 @@ export function AiAgentPage() {
 
   return (
     <div>
-      <PageHeader
-        title="V-Base AI Agent"
-        subtitle="Describe your ideal buyer and turn it into structured prospect filters. Use the agent to summarise pipeline, list follow-ups due today and guide enrichment."
-      />
-      <Alert tone="info" className="mb-5" title="Rule-based assistant">
-        No external AI provider is configured. Parsing and answers use deterministic rules and your real workspace data. The assistant never spends credits, never sends messages and never reveals masked contact fields.
+      <PageHeader title={t("ai.title")} subtitle={t("ai.subtitle")} />
+      <Alert tone="info" className="mb-5" title={t("ai.ruleTitle")}>
+        {t("ai.ruleNotice")}
       </Alert>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -124,8 +124,8 @@ export function AiAgentPage() {
           <div className="mb-3 flex items-center gap-2">
             <span className="ai-pill flex h-9 w-9 items-center justify-center rounded-xl text-indigo-500"><Sparkles className="h-4 w-4" /></span>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">AI Prospecting</h2>
-              <p className="text-xs text-slate-500">Natural language to structured filters</p>
+              <h2 className="text-sm font-bold text-slate-900">{t("ai.prospectingTitle")}</h2>
+              <p className="text-xs text-slate-500">{t("ai.prospectingSubtitle")}</p>
             </div>
           </div>
           <form onSubmit={parseBuyer} className="space-y-3">
@@ -148,27 +148,27 @@ export function AiAgentPage() {
               ))}
             </div>
             <Button type="submit" loading={buyerBusy} disabled={!buyerText.trim()}>
-              <Search className="h-4 w-4" /> Parse buyer and preview matches
+              <Search className="h-4 w-4" /> {t("ai.parseButton")}
             </Button>
           </form>
 
           {parsed && (
             <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
               <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Structured filters</p>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">{t("ai.filtersHeading")}</p>
                 <FilterBadges parsed={parsed} />
               </div>
               <p className="text-xs text-slate-600">{parsed.summary}</p>
               {parsed.unsupported.length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
-                  <p className="font-semibold">Not filterable with current data</p>
+                  <p className="font-semibold">{t("ai.notFilterable")}</p>
                   {parsed.unsupported.map((u) => <p key={u} className="mt-1">• {u}</p>)}
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-bold text-slate-900">{parsed.preview.total} masked prospects match</p>
                 <Link to={`/app/prospects${parsed.query ? `?${parsed.query}` : ""}`} className={buttonClasses("primary", "sm")}>
-                  Open in Discover
+                  {t("ai.openDiscover")}
                 </Link>
               </div>
               {parsed.preview.sample.length > 0 && (
@@ -179,7 +179,7 @@ export function AiAgentPage() {
                         <span className="block font-semibold text-slate-800">{p.maskedName || "Masked prospect"}</span>
                         <span className="block truncate text-slate-500">{[p.title, p.company, [p.city, p.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</span>
                       </span>
-                      <Badge>locked</Badge>
+                      <Badge>{t("ai.locked")}</Badge>
                     </div>
                   ))}
                 </div>
@@ -193,8 +193,8 @@ export function AiAgentPage() {
           <div className="mb-3 flex items-center gap-2">
             <span className="ai-pill flex h-9 w-9 items-center justify-center rounded-xl text-indigo-500"><Bot className="h-4 w-4" /></span>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">V-Base AI Sales Agent</h2>
-              <p className="text-xs text-slate-500">Buyer discovery, follow-ups and pipeline summaries</p>
+              <h2 className="text-sm font-bold text-slate-900">{t("ai.agentTitle")}</h2>
+              <p className="text-xs text-slate-500">{t("ai.agentSubtitle")}</p>
             </div>
           </div>
           <div className="mb-3 flex flex-wrap gap-1.5">
@@ -211,14 +211,14 @@ export function AiAgentPage() {
           </div>
           <div className="mb-3 min-h-[220px] flex-1 space-y-3 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
             {messages.length === 0 && (
-              <p className="py-10 text-center text-xs text-slate-400">Ask the agent to find prospects, summarise your pipeline or show follow-ups due today.</p>
+              <p className="py-10 text-center text-xs text-slate-400">{t("ai.emptyChat")}</p>
             )}
             {messages.map((m, i) => (
               <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
                 <div className={m.role === "user" ? "max-w-[85%] rounded-2xl bg-indigo-600 px-3 py-2 text-xs font-medium text-white" : "max-w-full space-y-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"}>
                   <p className="whitespace-pre-wrap">{m.text}</p>
                   {m.response?.requiresApproval && (
-                    <p className="rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Requires your confirmation. Nothing was charged or sent.</p>
+                    <p className="rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">{t("ai.approvalNotice")}</p>
                   )}
                   {m.response && m.response.actions?.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
@@ -230,7 +230,7 @@ export function AiAgentPage() {
                 </div>
               </div>
             ))}
-            {agentBusy && <p className="text-xs text-slate-400">Thinking with workspace data…</p>}
+            {agentBusy && <p className="text-xs text-slate-400">{t("ai.thinking")}</p>}
           </div>
           <form
             onSubmit={(e) => {
@@ -246,11 +246,11 @@ export function AiAgentPage() {
               placeholder="Ask: Find CTOs at SaaS companies in India…"
               className="flex-1"
             />
-            <Button type="submit" loading={agentBusy} disabled={!agentText.trim()} aria-label="Send message">
+            <Button type="submit" loading={agentBusy} disabled={!agentText.trim()} aria-label={t("ai.sendLabel")}>
               <Send className="h-4 w-4" />
             </Button>
           </form>
-          <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-400"><TerminalSquare className="h-3 w-3" /> Engine: rule-based · External AI provider: not configured · Credit spend: never automatic</p>
+          <p className="mt-2 flex items-center gap-1 text-[10px] text-slate-400"><TerminalSquare className="h-3 w-3" /> {t("ai.engineNotice")}</p>
         </Card>
       </div>
     </div>

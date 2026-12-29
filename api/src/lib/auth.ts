@@ -36,6 +36,26 @@ export async function verifyIdToken(env: AppContext["env"], token: string): Prom
   }
 }
 
+// lastUsedAt is informational only. Update it at most once per interval, only
+// for documents that exist, and never let a failed write affect the request.
+const LAST_USED_INTERVAL_MS = 5 * 60 * 1000;
+
+function touchApiKeyLastUsed(c: AppContext, hash: string, orgId: string, apiKeyId: string, lastUsedAt: unknown): void {
+  if (!apiKeyId) return;
+  const previous = typeof lastUsedAt === "string" ? Date.parse(lastUsedAt) : NaN;
+  if (Number.isFinite(previous) && Date.now() - previous < LAST_USED_INTERVAL_MS) return;
+  const now = nowIso();
+  const writes = Promise.all([
+    commit(c.env, [updateWrite(c.env, `api_keys/${hash}`, { lastUsedAt: now }, { exists: true })]).catch(() => undefined),
+    commit(c.env, [updateWrite(c.env, `orgs/${orgId}/api_keys/${apiKeyId}`, { lastUsedAt: now }, { exists: true })]).catch(() => undefined),
+  ]).then(() => undefined);
+  try {
+    c.executionCtx.waitUntil(writes);
+  } catch {
+    // No execution context (for example in tests). The writes are best effort.
+  }
+}
+
 async function requireApiKeyCaller(c: AppContext, rawKey: string): Promise<Caller> {
   const hash = await hashApiKey(rawKey);
   const keyDoc = await getDoc(c.env, `api_keys/${hash}`);
@@ -88,11 +108,7 @@ async function requireApiKeyCaller(c: AppContext, rawKey: string): Promise<Calle
     apiKeyScopes: scopes,
   };
   c.set("caller", caller);
-  const now = nowIso();
-  void commit(c.env, [
-    updateWrite(c.env, `api_keys/${hash}`, { lastUsedAt: now }),
-    updateWrite(c.env, `orgs/${orgId}/api_keys/${caller.apiKeyId || "missing"}`, { lastUsedAt: now }),
-  ]).catch(() => undefined);
+  touchApiKeyLastUsed(c, hash, orgId, caller.apiKeyId || "", keyDoc.data.lastUsedAt);
   return caller;
 }
 

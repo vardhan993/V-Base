@@ -65,6 +65,14 @@ export interface FreePlanConfig {
   unlockLimitPerDay: number;
 }
 
+export type EnrichField = "email" | "phone" | "linkedin" | "website" | "company" | "jobTitle" | "location" | "industry" | "companySize";
+export type EnrichFieldPrices = Record<EnrichField, number>;
+export type EnrichVerificationPolicy = "format_valid" | "verified_only";
+export interface EnrichmentConfig {
+  fieldPrices: EnrichFieldPrices;
+  verificationPolicy: EnrichVerificationPolicy;
+}
+
 export interface PublicConfig {
   companyName: string;
   supportEmail: string;
@@ -73,6 +81,7 @@ export interface PublicConfig {
   unlockCost: number;
   fieldPrices?: FieldPrices;
   freePlan?: FreePlanConfig;
+  enrichment?: EnrichmentConfig;
   starterCredits: number;
   packages: PackageDef[];
   modules: Record<string, boolean>;

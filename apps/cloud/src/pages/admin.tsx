@@ -36,7 +36,7 @@ import {
   statusTone,
   buttonClasses,
 } from "@/components/ui";
-import type { FieldPrices, FreePlanConfig, PackageDef, PublicConfig, TicketMessage } from "@/lib/types";
+import type { EnrichField, EnrichFieldPrices, EnrichmentConfig, FieldPrices, FreePlanConfig, PackageDef, PublicConfig, TicketMessage } from "@/lib/types";
 import { formatDate, formatMoney, TICKET_STATUSES } from "@/lib/utils";
 
 interface AdminOrg {
@@ -107,6 +107,7 @@ interface OrgDetail {
 interface AdminConfig extends PublicConfig {
   fieldPrices: FieldPrices;
   freePlan: FreePlanConfig;
+  enrichment: EnrichmentConfig;
   categoryCosts: Record<string, number>;
   starterPlanId: string;
   searchLimitPerDay: number;
@@ -127,6 +128,31 @@ interface AdminTicket {
   createdAt: string;
   updatedAt: string;
   resolution?: string;
+}
+
+const ENRICH_PRICING_FIELDS: Array<[EnrichField, string]> = [
+  ["email", "Business email"],
+  ["phone", "Business phone"],
+  ["linkedin", "LinkedIn profile"],
+  ["website", "Company website"],
+  ["company", "Company"],
+  ["jobTitle", "Job title"],
+  ["location", "Location"],
+  ["industry", "Industry"],
+  ["companySize", "Company size"],
+];
+
+function normalizeEnrichment(input: EnrichmentConfig | undefined): EnrichmentConfig {
+  const prices = (input?.fieldPrices || {}) as Partial<EnrichFieldPrices>;
+  const fieldPrices = {} as EnrichFieldPrices;
+  for (const [key] of ENRICH_PRICING_FIELDS) {
+    const value = Number(prices[key]);
+    fieldPrices[key] = Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+  }
+  return {
+    fieldPrices,
+    verificationPolicy: input?.verificationPolicy === "verified_only" ? "verified_only" : "format_valid",
+  };
 }
 
 const EMPTY_PACKAGE: PackageDef = {
@@ -423,6 +449,7 @@ export function AdminPage() {
           phone: Number(config.fieldPrices?.phone ?? 3),
           linkedin: Number(config.fieldPrices?.linkedin ?? 1),
         },
+        enrichment: normalizeEnrichment(config.enrichment),
         freePlan: {
           enabled: config.freePlan?.enabled !== false,
           monthlyCredits: Number(config.freePlan?.monthlyCredits ?? 20),
@@ -1002,6 +1029,52 @@ export function AdminPage() {
                       <Field label="Searches per day"><Input type="number" min={1} value={config.freePlan?.searchLimitPerDay ?? 100} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, searchLimitPerDay: Number(e.target.value) } })} /></Field>
                       <Field label="Unlocks per day"><Input type="number" min={1} value={config.freePlan?.unlockLimitPerDay ?? 25} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, unlockLimitPerDay: Number(e.target.value) } })} /></Field>
                     </div>
+                  </div>
+                </div>
+                <div className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">CRM Enrich field prices (credits) and verification policy</p>
+                  <p className="mt-1 text-xs text-slate-400">Credits charged per enriched field. Preview estimates and CSV jobs use these prices. Verification policy controls when an enriched field is chargeable.</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {ENRICH_PRICING_FIELDS.map(([key, label]) => (
+                      <Field key={key} label={label}>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={config.enrichment?.fieldPrices?.[key] ?? 0}
+                          onChange={(e) =>
+                            setConfig({
+                              ...config,
+                              enrichment: {
+                                fieldPrices: { ...(config.enrichment?.fieldPrices ?? ({} as EnrichFieldPrices)), [key]: Number(e.target.value) } as EnrichFieldPrices,
+                                verificationPolicy: config.enrichment?.verificationPolicy || "format_valid",
+                              },
+                            })
+                          }
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                  <div className="mt-4 max-w-md">
+                    <Field
+                      label="Verification policy"
+                      hint="Format valid charges for any format-checked value. Verified only charges only when the value matches existing workspace data exactly; format-only matches are returned uncharged."
+                    >
+                      <Select
+                        value={config.enrichment?.verificationPolicy || "format_valid"}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            enrichment: {
+                              fieldPrices: { ...(config.enrichment?.fieldPrices ?? ({} as EnrichFieldPrices)) } as EnrichFieldPrices,
+                              verificationPolicy: e.target.value === "verified_only" ? "verified_only" : "format_valid",
+                            },
+                          })
+                        }
+                      >
+                        <option value="format_valid">Format valid (default)</option>
+                        <option value="verified_only">Verified only</option>
+                      </Select>
+                    </Field>
                   </div>
                 </div>
                 <div className="mt-5">
