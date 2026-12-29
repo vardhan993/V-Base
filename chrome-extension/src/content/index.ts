@@ -14,10 +14,28 @@ declare global {
 }
 
 if (window.__vbaseFloatingLoaded) {
-  // already loaded
+  // already loaded; do not register another listener or UI instance
 } else {
   window.__vbaseFloatingLoaded = true;
   void initFloating();
+
+  // Register the capture message listener only once per page load.
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg && msg.type === "VBASE_CAPTURE") {
+      try {
+        const data = extract();
+        sendResponse({ ok: true, data });
+      } catch (e) {
+        sendResponse({ ok: false, error: String(e) });
+      }
+      return true;
+    }
+    if (msg && msg.type === "VBASE_PING") {
+      sendResponse({ ok: true });
+      return true;
+    }
+    return false;
+  });
 }
 
 interface Captured extends CapturedProspect {}
@@ -351,21 +369,3 @@ async function initFloating() {
   render();
 }
 
-// message handler for capture (kept for background)
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg && msg.type === "VBASE_CAPTURE") {
-    try {
-      // re-extract fresh
-      const data = extract();
-      sendResponse({ ok: true, data });
-    } catch (e) {
-      sendResponse({ ok: false, error: String(e) });
-    }
-    return true;
-  }
-  if (msg && msg.type === "VBASE_PING") {
-    sendResponse({ ok: true });
-    return true;
-  }
-  return false;
-});
