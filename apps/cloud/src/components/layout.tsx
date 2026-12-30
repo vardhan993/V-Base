@@ -289,6 +289,7 @@ export function AppLayout() {
   const lowBalance = !unlimitedCredits && balance < Math.max(10, (me.platform.unlockCost || 5) * 3);
   const activeAnnouncement = me.platform.announcements.find((a) => a.active && a.id !== dismissedAnnouncement);
   const isViewingAsOwner = Boolean(me.isPlatformOwner && me.member?.supportAccess);
+  const canViewCredits = role === "owner" || role === "admin" || role === "manager";
 
   const renderNav = (items: NavItem[], title?: string) => (
     <div className="space-y-0.5">
@@ -346,7 +347,7 @@ export function AppLayout() {
       <nav className="flex-1 overflow-y-auto px-3 pb-6">
         {renderNav(MAIN_NAV)}
         {me.platform.modules.crm !== false && renderNav(CRM_NAV.filter((i) => i.to !== "/app/enrich" || role !== "viewer"), t("nav.crm"))}
-        {renderNav(WORKSPACE_NAV.filter((i) => i.to !== "/app/integrations" || role === "owner" || role === "admin"), t("nav.workspace"))}
+        {renderNav(WORKSPACE_NAV.filter((i) => (i.to !== "/app/integrations" || role === "owner" || role === "admin") && (i.to !== "/app/credits" || canViewCredits)), t("nav.workspace"))}
         {me.isPlatformAdmin &&
           renderNav(
             [
@@ -363,9 +364,13 @@ export function AppLayout() {
             {unlimitedCredits ? <Badge tone="indigo">Owner</Badge> : lowBalance && <Badge tone="amber">Low</Badge>}
           </div>
           <p className="mt-1 text-xl font-black text-slate-900">{unlimitedCredits ? "Unlimited" : balance.toLocaleString()}</p>
-          <NavLink to="/app/credits" className={buttonClasses("primary", "sm", "mt-2 w-full")}>
-            <CreditCard className="h-3.5 w-3.5" /> {unlimitedCredits ? t("common.viewPlans") : t("common.addCredits")}
-          </NavLink>
+          {canViewCredits ? (
+            <NavLink to="/app/credits" className={buttonClasses("primary", "sm", "mt-2 w-full")}>
+              <CreditCard className="h-3.5 w-3.5" /> {unlimitedCredits ? t("common.viewPlans") : t("common.addCredits")}
+            </NavLink>
+          ) : (
+            <p className="mt-2 text-xs text-slate-500">Credits are managed by your workspace admin.</p>
+          )}
         </div>
       </div>
     </div>
@@ -398,13 +403,15 @@ export function AppLayout() {
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             <SuperAdminSwitcher />
-            <NavLink
-              to="/app/credits"
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 sm:flex"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-              {unlimitedCredits ? "Unlimited credits" : `${balance.toLocaleString()} credits`}
-            </NavLink>
+            {canViewCredits && (
+              <NavLink
+                to="/app/credits"
+                className="hidden items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 sm:flex"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                {unlimitedCredits ? "Unlimited credits" : `${balance.toLocaleString()} credits`}
+              </NavLink>
+            )}
             <CurrencySwitcher className="hidden lg:block" />
             <LanguageSwitcher className="hidden md:block" />
             <ThemeToggle className="inline-flex" />
@@ -491,9 +498,11 @@ export function AppLayout() {
         {lowBalance && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:px-6">
             <p>Low credit balance ({balance}). Unlocking a prospect costs from {me.platform.fieldPrices?.fullName ?? me.platform.unlockCost} credits per field.</p>
-            <NavLink to="/app/credits" className="font-semibold underline">
-              {t("common.viewPlans")}
-            </NavLink>
+            {canViewCredits && (
+              <NavLink to="/app/credits" className="font-semibold underline">
+                {t("common.viewPlans")}
+              </NavLink>
+            )}
           </div>
         )}
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">

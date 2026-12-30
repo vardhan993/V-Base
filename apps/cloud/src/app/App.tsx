@@ -71,8 +71,36 @@ function RequireVerified({ children }: { children: ReactNode }) {
 }
 
 function RequireWorkspace({ children }: { children: ReactNode }) {
-  const { me, loading } = useAuth();
+  const { me, loading, meError, logout } = useAuth();
   if (loading) return <PageLoader label="Loading your workspace…" />;
+  if (!me && meError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="w-full max-w-lg space-y-4">
+          <Alert tone="error" title="Could not open your workspace">
+            {meError}
+          </Alert>
+          <div className="flex gap-2">
+            <button
+              onClick={() => window.location.reload()}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Try again
+            </button>
+            <button
+              onClick={async () => {
+                await logout();
+                window.location.assign("/login");
+              }}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!me) return <PageLoader label="Loading your workspace…" />;
   if (!me.org) return <Navigate to="/onboarding" replace />;
   return <>{children}</>;

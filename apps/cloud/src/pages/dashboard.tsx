@@ -75,6 +75,8 @@ export function DashboardPage() {
   if (!me?.org) return null;
   const firstName = (me.user.name || me.user.email || "").split(" ")[0] || "there";
   const balance = me.wallet?.balance ?? me.org.creditBalance ?? 0;
+  const role = me.role || "viewer";
+  const canViewCredits = role === "owner" || role === "admin" || role === "manager";
 
   return (
     <div>
@@ -85,7 +87,7 @@ export function DashboardPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/app/prospects" className={buttonClasses("primary")}><Search className="h-4 w-4" /> Discover prospects</Link>
-          <Link to="/app/credits" className={buttonClasses("outline")}><Wallet className="h-4 w-4" /> {balance.toLocaleString()} credits</Link>
+          {canViewCredits && <Link to="/app/credits" className={buttonClasses("outline")}><Wallet className="h-4 w-4" /> {balance.toLocaleString()} credits</Link>}
         </div>
       </div>
 
@@ -103,7 +105,7 @@ export function DashboardPage() {
             </button>
           </div>
           <div className="divide-y divide-slate-100">
-            {CHECKLIST.map((item) => {
+            {(canViewCredits ? CHECKLIST : CHECKLIST.filter((item) => item.key !== "credits")).map((item) => {
               const done = doneKeys.includes(item.key);
               return (
                 <div key={item.key} className="flex items-start gap-3 p-4">

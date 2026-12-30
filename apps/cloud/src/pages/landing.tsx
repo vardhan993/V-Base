@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight,
   BarChart3,
+  Download,
   Check,
   CheckCircle2,
   CreditCard,
@@ -453,6 +454,42 @@ export function LandingPage() {
               <p className="mt-3 text-sm leading-relaxed text-slate-500">{t(f.aKey)}</p>
             </details>
           ))}
+        </div>
+      </section>
+
+      {/* Downloads */}
+      <section id="downloads" className="px-4 py-16 sm:px-6">
+        <SectionHeading
+          eyebrow="Downloads"
+          title="Get V-Base on your device"
+          body="Download the Chrome extension for prospect capture, or open the web app in your browser."
+        />
+        <div className="mx-auto mt-10 grid max-w-4xl gap-5 sm:grid-cols-2">
+          <div className="glass-panel rounded-2xl p-6">
+            <div className="flex items-center gap-3">
+              <span className="ai-pill flex h-10 w-10 items-center justify-center rounded-xl text-indigo-500"><Download className="h-5 w-5" /></span>
+              <h3 className="text-base font-bold text-slate-900">Chrome extension</h3>
+            </div>
+            <p className="mt-3 text-sm text-slate-500">Prospecting companion for Chrome. Capture visible page data and send leads to your workspace.</p>
+            <a
+              href="/downloads/vbase-chrome-extension.zip"
+              download
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20"
+            >
+              <Download className="h-4 w-4" /> Download extension (.zip)
+            </a>
+            <p className="mt-3 text-xs text-slate-400">Install: unzip the file, open chrome://extensions, turn on Developer mode, then click Load unpacked and select the folder.</p>
+          </div>
+          <div className="glass-panel rounded-2xl p-6">
+            <div className="flex items-center gap-3">
+              <span className="ai-pill flex h-10 w-10 items-center justify-center rounded-xl text-indigo-500"><Sparkles className="h-5 w-5" /></span>
+              <h3 className="text-base font-bold text-slate-900">Web app</h3>
+            </div>
+            <p className="mt-3 text-sm text-slate-500">V-Base runs in your browser. No install file is needed. Add it to your home screen from the browser menu.</p>
+            <Link to={signedIn ? "/app" : "/signup"} className="mt-5 inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-indigo-400">
+              {signedIn ? t("landing.openWorkspace") : t("landing.startFree")} <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

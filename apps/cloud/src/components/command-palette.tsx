@@ -20,6 +20,7 @@ interface PaletteProps {
 export function CommandPalette({ open, onOpenChange }: PaletteProps) {
   const navigate = useNavigate();
   const { me } = useAuth();
+  const canViewCredits = me?.role === "owner" || me?.role === "admin" || me?.role === "manager";
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(0);
@@ -35,14 +36,16 @@ export function CommandPalette({ open, onOpenChange }: PaletteProps) {
       { label: "Leads", to: "/app/leads", icon: <ArrowRight className="h-4 w-4" /> },
       { label: "Pipeline", to: "/app/pipeline", icon: <ArrowRight className="h-4 w-4" /> },
       { label: "Tasks", to: "/app/tasks", icon: <Clock className="h-4 w-4" /> },
-      { label: "Credits wallet", to: "/app/credits", icon: <Wallet className="h-4 w-4" /> },
-      { label: "Plans and pricing", to: "/app/credits?tab=packages", icon: <CreditCard className="h-4 w-4" /> },
+      ...(canViewCredits ? [
+        { label: "Credits wallet", to: "/app/credits", icon: <Wallet className="h-4 w-4" /> },
+        { label: "Plans and pricing", to: "/app/credits?tab=packages", icon: <CreditCard className="h-4 w-4" /> },
+      ] : []),
       { label: "Support", to: "/app/support", icon: <LifeBuoy className="h-4 w-4" /> },
       { label: "Settings", to: "/app/settings", icon: <Settings className="h-4 w-4" /> },
     ];
     if (me?.isPlatformAdmin) base.push({ label: "Super Admin center", to: "/admin", icon: <Settings className="h-4 w-4" /> });
     return base.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
-  }, [query, me?.isPlatformAdmin]);
+  }, [query, me?.isPlatformAdmin, canViewCredits]);
 
   useEffect(() => {
     if (!open) return;

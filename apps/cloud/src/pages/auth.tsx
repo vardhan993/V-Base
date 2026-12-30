@@ -40,7 +40,7 @@ function AuthShell({ children, title, subtitle }: { children: React.ReactNode; t
 export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { firebaseUser, me } = useAuth();
+  const { firebaseUser, me, meError, logout } = useAuth();
   const nextParam = params.get("next") || "";
   const target = nextParam || (me?.partner ? "/partner" : me?.org ? "/app" : "/onboarding");
   const [email, setEmail] = useState("");
@@ -51,6 +51,11 @@ export function LoginPage() {
   useEffect(() => {
     if (firebaseUser && me) navigate(target, { replace: true });
   }, [firebaseUser, me, target, navigate]);
+
+  const handleSignOut = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -69,6 +74,14 @@ export function LoginPage() {
     <AuthShell title="Welcome back" subtitle="Sign in to your V-Base workspace.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert tone="error">{error}</Alert>}
+        {firebaseUser && meError && (
+          <Alert tone="error" title="Could not open your workspace">
+            {meError}
+            <div className="mt-2">
+              <button type="button" onClick={() => void handleSignOut()} className="text-sm font-semibold underline">Sign out and try again</button>
+            </div>
+          </Alert>
+        )}
         <Field label="Work email" required>
           <Input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
         </Field>

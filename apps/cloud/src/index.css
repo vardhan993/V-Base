@@ -111,14 +111,19 @@ html.theme-dark {
 }
 
 html.theme-dark .bg-white,
+html.theme-dark .bg-white\/95,
 html.theme-dark .bg-white\/90,
 html.theme-dark .bg-white\/85,
+html.theme-dark .bg-white\/80,
+html.theme-dark .bg-white\/75,
 html.theme-dark .bg-white\/70,
 html.theme-dark .bg-white\/60 {
   background-color: #0b1324;
 }
+html.theme-dark .bg-white\/95 { background-color: rgba(11, 19, 36, 0.95); }
 html.theme-dark .bg-white\/90 { background-color: rgba(11, 19, 36, 0.9); }
 html.theme-dark .bg-white\/85 { background-color: rgba(11, 19, 36, 0.85); }
+html.theme-dark .bg-white\/80 { background-color: rgba(11, 19, 36, 0.8); }
 html.theme-dark .bg-white\/75 { background-color: rgba(11, 19, 36, 0.78); }
 html.theme-dark .bg-white\/70 { background-color: rgba(11, 19, 36, 0.7); }
 html.theme-dark .bg-white\/60 { background-color: rgba(11, 19, 36, 0.6); }
@@ -258,8 +263,7 @@ html.theme-light ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius:
 html[data-festival-theme] body::before {
   content: var(--festival-banner-text, "");
   display: block;
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 60;
   padding: 7px 14px;
   text-align: center;
