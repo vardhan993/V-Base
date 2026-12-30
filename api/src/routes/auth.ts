@@ -7,6 +7,7 @@ import { requireCaller } from "../lib/auth";
 import { bumpStats, requireModule, writeAudit } from "../lib/access";
 import { getConfig } from "../lib/config";
 import { getPartnerForUser, isSelfReferral, runSingleQuery } from "../lib/referral";
+import { currentFreePlanPeriod, listFreeWorkspaces } from "../lib/freePlan";
 
 const app = new Hono<AppEnv>();
 
@@ -140,7 +141,19 @@ app.post("/onboarding", async (c) => {
   const pkg = config.packages.find((p) => p.id === config.starterPlanId) || config.packages[0];
   const freePlan = config.freePlan;
   const useFree = freePlan.enabled === true;
-  const starterCredits = Math.max(0, Math.round(config.starterCredits));
+  // Free allowance rules: one allowance per account and a hard cap on active free workspaces.
+  let freeEligible = false;
+  let starterCredits = Math.max(0, Math.round(config.starterCredits));
+  if (useFree) {
+    const alreadyUsed = Boolean(caller.user.freeAllowanceUsedAt);
+    let capReached = false;
+    if (!alreadyUsed) {
+      const { eligible } = await listFreeWorkspaces(c.env);
+      capReached = eligible.length >= Math.max(0, Math.round(freePlan.maxWorkspaces));
+    }
+    freeEligible = !alreadyUsed && !capReached;
+    starterCredits = freeEligible ? Math.max(0, Math.round(freePlan.monthlyCredits)) : 0;
+  }
   const org: Record<string, unknown> = {
     name: body.companyName,
     ownerId: caller.uid,
@@ -155,6 +168,7 @@ app.post("/onboarding", async (c) => {
     bulkUnlockAllowed: useFree ? false : pkg?.bulkUnlockAllowed || false,
     supportLevel: useFree ? "Community support" : pkg?.supportLevel || "Email support",
     freePlan: useFree,
+    ...(useFree ? { freePlanEligible: freeEligible, freePlanPeriod: currentFreePlanPeriod(new Date(now)) } : {}),
     settings: {
       defaultCurrency: pkg?.currency || "INR",
       automationEnabled: true,
@@ -202,6 +216,7 @@ app.post("/onboarding", async (c) => {
         teamSize: body.teamSize,
       },
       onboardingComplete: true,
+      ...(useFree && freeEligible && starterCredits > 0 ? { freeAllowanceUsedAt: now } : {}),
       updatedAt: now,
     }),
   ];

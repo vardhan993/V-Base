@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Coins, CreditCard, Download, G
 import { api, downloadAndSave } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
-import { Alert, Badge, Button, Card, EmptyState, Field, Modal, PageHeader, Skeleton, StatCard, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, statusTone } from "@/components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, statusTone } from "@/components/ui";
 import type { LedgerEntry, PackageDef, Wallet as WalletType } from "@/lib/types";
 import { formatDate, formatMoney } from "@/lib/utils";
 
@@ -16,6 +16,7 @@ interface CreditsResponse {
   isFreePlan: boolean;
   monthlyResetAt: string;
   monthlyCreditsGranted: number;
+  freePlanPeriod?: string;
   lowBalanceThreshold: number;
   packages: PackageDef[];
   recentLedger: LedgerEntry[];
@@ -34,6 +35,7 @@ interface CreditRequest {
   price: number;
   currency: string;
   status: string;
+  kind?: string;
   paymentReference?: string;
   note?: string;
   createdAt: string;
@@ -52,6 +54,8 @@ export function CreditsPage() {
   const [requestPkg, setRequestPkg] = useState<PackageDef | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [extraQty, setExtraQty] = useState("10");
+  const [extraBusy, setExtraBusy] = useState(false);
   const canRequest = me?.role === "owner" || me?.role === "admin";
   const canLedger = me?.role === "owner" || me?.role === "admin" || me?.role === "manager";
 
@@ -105,6 +109,28 @@ export function CreditsPage() {
     }
   };
 
+  const submitExtraCredits = async () => {
+    const planPkg = data?.packages.find((p) => p.id === data.planId);
+    if (!planPkg) return;
+    const qty = Math.round(Number(extraQty));
+    if (!Number.isFinite(qty) || qty < 1) {
+      toast("Enter a whole number of extra credits.", "error");
+      return;
+    }
+    setExtraBusy(true);
+    try {
+      const res = await api.post<{ id: string; message: string }>("/credits/requests", { packageId: planPkg.id, extraCredits: qty });
+      toast(res.message || "Extra credit request submitted.", "success");
+      setExtraQty("10");
+      await refreshMe();
+      load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not submit the extra credit request.", "error");
+    } finally {
+      setExtraBusy(false);
+    }
+  };
+
   const exportLedger = async (format: "csv" | "json") => {
     try {
       await downloadAndSave(`/export?type=credit_ledger&format=${format}`, `vbase-credit-ledger.${format}`);
@@ -124,6 +150,8 @@ export function CreditsPage() {
 
   const wallet = data?.wallet;
   const low = wallet ? wallet.balance < (data?.lowBalanceThreshold || 10) : false;
+  const currentPkg = data?.packages.find((p) => p.id === data.planId) || null;
+  const extraQtyNum = Math.max(1, Math.round(Number(extraQty) || 0));
 
   return (
     <div>
@@ -240,6 +268,7 @@ export function CreditsPage() {
                 <ul className="mt-4 flex-1 space-y-2 text-sm text-slate-600">
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.credits.toLocaleString()} credits</li>
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.seats} user seats</li>
+                  <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Extra credits: {formatMoney(p.extraCreditPrice, p.currency)} each</li>
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.exportAllowed ? "Exports included" : "No exports"}</li>
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.supportLevel}</li>
                   {p.features.map((f) => <li key={f} className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {f}</li>)}
@@ -250,25 +279,51 @@ export function CreditsPage() {
               </Card>
             ))}
           </div>
+          {currentPkg && !data?.isFreePlan && (
+            <Card className="mt-5 p-5">
+              <h3 className="text-sm font-bold text-slate-900">Extra credits for {currentPkg.name}</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Your plan includes {currentPkg.credits.toLocaleString()} credits. Add extra credits at {formatMoney(currentPkg.extraCreditPrice, currentPkg.currency)} each. Extra credits are added after manual payment verification and do not change your plan.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <Field label="Extra credits">
+                  <Input type="number" min={1} step={1} value={extraQty} onChange={(e) => setExtraQty(e.target.value)} className="w-32" />
+                </Field>
+                <p className="pb-2 text-sm font-semibold text-slate-800">
+                  Total: {formatMoney(extraQtyNum * currentPkg.extraCreditPrice, currentPkg.currency)} + applicable taxes
+                </p>
+                <Button loading={extraBusy} disabled={!canRequest} onClick={() => void submitExtraCredits()}>
+                  <CreditCard className="h-4 w-4" /> Request extra credits
+                </Button>
+              </div>
+              {!canRequest && <p className="mt-2 text-xs text-slate-400">Only workspace owners and administrators can request extra credits.</p>}
+            </Card>
+          )}
           <Card className="mt-5 p-5">
             <h3 className="text-sm font-bold text-slate-900">Free plan vs paid plans</h3>
             <div className="mt-3 grid gap-3 text-xs sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 p-3">
-                <p className="font-semibold text-slate-700">Free plan</p>
-                <p className="mt-1 text-slate-500">{data?.freePlan?.monthlyCredits ?? 20} credits / month · {data?.freePlan?.seats ?? 2} seats · basic CRM · upgrade prompts at limits.</p>
-              </div>
+              {data?.freePlan && (
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <p className="font-semibold text-slate-700">Free plan</p>
+                  <p className="mt-1 text-slate-500">
+                    {data.freePlan.monthlyCredits} credits / month · {data.freePlan.seats} seats · {data.freePlan.searchLimitPerDay} searches and {data.freePlan.unlockLimitPerDay} unlocks per day · free credits reset each month.
+                  </p>
+                </div>
+              )}
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
                 <p className="font-semibold text-indigo-900">Paid plans</p>
                 <p className="mt-1 text-indigo-800">More credits, more seats, CSV/JSON exports, bulk unlock, priority support.</p>
               </div>
-              <div className="rounded-xl border border-slate-200 p-3">
-                <p className="font-semibold text-slate-700">Field pricing</p>
-                <p className="mt-1 text-slate-500">Name {data?.fieldPrices?.fullName ?? 1} · Email {data?.fieldPrices?.email ?? 2} · Phone {data?.fieldPrices?.phone ?? 3} · LinkedIn {data?.fieldPrices?.linkedin ?? 1} credits.</p>
-              </div>
+              {data?.fieldPrices && (
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <p className="font-semibold text-slate-700">Field pricing</p>
+                  <p className="mt-1 text-slate-500">Name {data.fieldPrices.fullName} · Email {data.fieldPrices.email} · Phone {data.fieldPrices.phone} · LinkedIn {data.fieldPrices.linkedin} credits.</p>
+                </div>
+              )}
             </div>
             <button className="mt-3 text-xs font-semibold text-indigo-600 underline" onClick={() => setParams({ tab: "packages" })}>{data?.isFreePlan ? "Choose an upgrade" : "Request more credits"}</button>
           </Card>
-          <p className="mt-4 text-xs text-slate-400">Plan prices and credit amounts are set by the platform administrator. Extra credits can be priced separately: {data?.packages.map((p) => `${p.name}: ${formatMoney(p.extraCreditPrice, p.currency)}`).join(" · ")}.</p>
+          <p className="mt-4 text-xs text-slate-400">Plan prices and credit amounts are set by the platform administrator. Extra credit price by plan: {data?.packages.map((p) => `${p.name}: ${formatMoney(p.extraCreditPrice, p.currency)} each`).join(" · ")}.</p>
         </TabsContent>
 
         <TabsContent value="requests">

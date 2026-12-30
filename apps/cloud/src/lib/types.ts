@@ -72,6 +72,7 @@ export interface FreePlanConfig {
   savedLeads: number;
   searchLimitPerDay: number;
   unlockLimitPerDay: number;
+  maxWorkspaces?: number;
 }
 
 export type EnrichField = "email" | "phone" | "linkedin" | "website" | "company" | "jobTitle" | "location" | "industry" | "companySize";

@@ -12,7 +12,7 @@ const STEPS = [
   "Verify your email address.",
   "Create your organization workspace.",
   "Set yourself as the organization owner.",
-  "Apply the starter entitlement, when configured.",
+  "Activate your free plan credits.",
   "Open the guided checklist for prospect search, masked previews, credits and CRM.",
   "Run your first prospect search.",
 ];
@@ -76,7 +76,7 @@ export function OnboardingPage() {
       localStorage.removeItem("vbase:onboarding");
       localStorage.removeItem("vbase:onboarding-done");
       await refreshMe();
-      toast(res.starterCredits > 0 ? `Workspace created with ${res.starterCredits} starter credits.` : "Workspace created.", "success");
+      toast(res.starterCredits > 0 ? `Workspace created with ${res.starterCredits} free plan credits.` : "Workspace created.", "success");
       navigate("/app?welcome=1", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the workspace.");

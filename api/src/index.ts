@@ -28,6 +28,7 @@ import mcpRoutes from "./routes/mcp";
 import integrationRoutes from "./routes/integrations";
 import { processDueWebhookDeliveries } from "./lib/webhooks";
 import { processQueuedImportJobs } from "./lib/importEngine";
+import { processMonthlyFreeGrants } from "./lib/freePlan";
 import { configureCacheFromEnv } from "./lib/cache";
 
 const app = new Hono<AppEnv>();
@@ -131,6 +132,11 @@ export default {
     ctx.waitUntil(
       processQueuedImportJobs(env).catch((err) => {
         console.error("import_queue_sweep_failed", { message: err instanceof Error ? err.message : String(err) });
+      })
+    );
+    ctx.waitUntil(
+      processMonthlyFreeGrants(env).catch((err) => {
+        console.error("free_plan_grant_sweep_failed", { message: err instanceof Error ? err.message : String(err) });
       })
     );
   },

@@ -94,6 +94,7 @@ export interface UserDoc {
     teamSize?: string;
   };
   onboardingComplete?: boolean;
+  freeAllowanceUsedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -121,6 +122,12 @@ export interface OrgDoc {
   exportAllowed: boolean;
   bulkUnlockAllowed: boolean;
   supportLevel?: string;
+  freePlan?: boolean;
+  freePlanEligible?: boolean;
+  freePlanPeriod?: string;
+  freePlanGrantedAt?: string;
+  planActivatedAt?: string;
+  planValidUntil?: string;
   settings: Record<string, unknown>;
   usage: { day: string; searches: number; unlocks: number; exports: number };
   createdAt: string;

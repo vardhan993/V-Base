@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProspectDocs, availableFieldsOf, contactFromPrivate, unlockedFieldsOf } from "../src/lib/prospects";
-import { DEFAULT_CONFIG, fieldPriceFor, mergeFieldPrices, mergeFreePlan, nextMonthlyResetIso, publicConfig } from "../src/lib/config";
+import { DEFAULT_CONFIG, DEFAULT_PACKAGES, MAX_PARTNER_CREDIT_PAISE, fieldPriceFor, mergeFieldPrices, mergeFreePlan, mergeReferralConfig, nextMonthlyResetIso, normalizePackages, packageProfitability, publicConfig } from "../src/lib/config";
 
 const built = buildProspectDocs({
   fullName: "Kunal Sharma",
@@ -68,5 +68,35 @@ describe("configurable field prices and free plan", () => {
 
   it("computes the next monthly reset", () => {
     expect(nextMonthlyResetIso(new Date("2026-12-29T10:00:00Z"))).toBe("2027-01-01T00:00:00.000Z");
+  });
+});
+
+describe("profit guard after partner commissions", () => {
+  it("clamps the partner credit value below the sale price of a credit", () => {
+    const config = mergeReferralConfig({ creditToInrPaise: 10_000 });
+    expect(config.creditToInrPaise).toBe(MAX_PARTNER_CREDIT_PAISE);
+  });
+
+  it("keeps every default plan and extra credit profitable at maximum commission rates", () => {
+    for (const pkg of DEFAULT_PACKAGES) {
+      const result = packageProfitability(pkg);
+      expect(result.profitable, pkg.name).toBe(true);
+      expect(result.planMarginPaise, pkg.name).toBeGreaterThan(0);
+      expect(result.extraMarginPaise, pkg.name).toBeGreaterThan(0);
+    }
+  });
+
+  it("rejects plans and extra credits priced at or below the partner credit value", () => {
+    expect(packageProfitability({ price: 599, credits: 120, extraCreditPrice: 6 }).profitable).toBe(false);
+    expect(packageProfitability({ price: 600, credits: 120, extraCreditPrice: 6 }).profitable).toBe(false);
+    expect(packageProfitability({ price: 1200, credits: 100, extraCreditPrice: 5 }).profitable).toBe(false);
+    expect(packageProfitability({ price: 620, credits: 120, extraCreditPrice: 6 }).profitable).toBe(true);
+    expect(packageProfitability({ price: 620, credits: 120, extraCreditPrice: 6 }).planMarginPaise).toBeGreaterThan(0);
+  });
+
+  it("floors the extra credit price so top-ups stay profitable", () => {
+    const pkg = normalizePackages([{ ...DEFAULT_PACKAGES[0], price: 0, credits: 0, extraCreditPrice: 2 }])[0];
+    expect(pkg.extraCreditPrice).toBe(5.01);
+    expect(packageProfitability(pkg).profitable).toBe(true);
   });
 });

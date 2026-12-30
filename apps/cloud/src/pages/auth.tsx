@@ -162,7 +162,7 @@ export function SignupPage() {
   };
 
   return (
-    <AuthShell title="Start Free" subtitle="Create your account and workspace. Starter credits are applied when configured.">
+    <AuthShell title="Start Free" subtitle="Create your account and workspace. Free plan credits renew every month.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert tone="error">{error}</Alert>}
         <Field label="Full name" required>

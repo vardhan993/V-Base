@@ -154,19 +154,19 @@ export function DashboardPage() {
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Remaining credits</p>
                     <p className="mt-1 text-2xl font-black text-slate-900">{balance}</p>
-                    <p className="text-[11px] text-slate-400">of {me.platform.freePlan?.monthlyCredits ?? 20} monthly</p>
+                    <p className="text-[11px] text-slate-400">of {me.platform.freePlan.monthlyCredits} monthly</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Monthly reset</p>
                     <p className="mt-1 text-sm font-bold text-slate-800">
                       {formatDate(new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + 1, 1)).toISOString())}
                     </p>
-                    <p className="text-[11px] text-slate-400">Free credits renew each month</p>
+                    <p className="text-[11px] text-slate-400">Free credits reset each month</p>
                   </div>
                 </div>
                 <ul className="mt-3 space-y-1.5 text-xs text-slate-500">
-                  <li>• {me.platform.freePlan?.searchLimitPerDay ?? 100} searches and {me.platform.freePlan?.unlockLimitPerDay ?? 25} unlocks per day</li>
-                  <li>• {me.org.seatLimit} team seats · basic CRM · upgrade prompts at limits</li>
+                  <li>• {me.platform.freePlan.searchLimitPerDay} searches and {me.platform.freePlan.unlockLimitPerDay} unlocks per day</li>
+                  <li>• {me.org.seatLimit} team seats · {me.platform.freePlan.savedLeads} saved leads · basic CRM · free credits reset each month</li>
                 </ul>
                 <Link to="/app/credits?tab=packages" className={buttonClasses("primary", "sm", "mt-4 w-full")}>Upgrade plan</Link>
               </Card>

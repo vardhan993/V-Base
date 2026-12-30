@@ -656,8 +656,12 @@ export function AdminReferralPage() {
       toast("Check the commission, credit and INR numeric fields.", "error");
       return;
     }
-    if (defaultBps < 0 || defaultBps > 10000 || minUnits < 0 || creditToInrPaise <= 0 || minWithdrawalPaise < 0) {
-      toast("Some configuration values are outside the allowed range.", "error");
+    if (defaultBps < 0 || defaultBps > 5000 || minUnits < 0 || creditToInrPaise <= 0 || minWithdrawalPaise < 0) {
+      toast("Commission must be between 0% and 50% so every referred sale stays profitable.", "error");
+      return;
+    }
+    if (creditToInrPaise > 500) {
+      toast("Credit-to-INR value must be INR 5 or less per credit so every plan and extra credit stays profitable after partner commissions.", "error");
       return;
     }
     const categoryRates: Record<string, number> = {};
@@ -665,8 +669,8 @@ export function AdminReferralPage() {
       const key = row.category.trim();
       if (!key) continue;
       const bps = percentToBps(row.pct);
-      if (!Number.isFinite(bps) || bps < 0 || bps > 10000) {
-        toast(`Invalid commission percentage for category ${key}.`, "error");
+      if (!Number.isFinite(bps) || bps < 0 || bps > 5000) {
+        toast(`Commission for category ${key} must be between 0% and 50%.`, "error");
         return;
       }
       categoryRates[key] = bps;
@@ -678,8 +682,8 @@ export function AdminReferralPage() {
       const bps = percentToBps(row.pct);
       const minApprovedLeads = Number(row.minApprovedLeads);
       const minUnlocks = Number(row.minUnlocks);
-      if (!id || !name || !Number.isFinite(bps) || bps < 0 || bps > 10000 || !Number.isInteger(minApprovedLeads) || minApprovedLeads < 0 || !Number.isInteger(minUnlocks) || minUnlocks < 0) {
-        toast("Check the tier fields. Percent must be 0-100 and requirements must be whole numbers.", "error");
+      if (!id || !name || !Number.isFinite(bps) || bps < 0 || bps > 5000 || !Number.isInteger(minApprovedLeads) || minApprovedLeads < 0 || !Number.isInteger(minUnlocks) || minUnlocks < 0) {
+        toast("Check the tier fields. Commission must be 0-50% and requirements must be whole numbers.", "error");
         return;
       }
       tiers.push({ id, name, minApprovedLeads, minUnlocks, commissionBps: bps });
@@ -1223,7 +1227,7 @@ export function AdminReferralPage() {
                 <Field label="Maximum commission (credits)" hint="Leave blank for no maximum. Never exceeds credits paid.">
                   <Input inputMode="decimal" value={configForm.maxCredits} onChange={(e) => setConfigForm((f) => (f ? { ...f, maxCredits: e.target.value } : f))} />
                 </Field>
-                <Field label="Credit-to-INR value (INR per credit)" required hint="Used to convert approved earnings into withdrawal balance.">
+                <Field label="Credit-to-INR value (INR per credit)" required hint="Used to convert approved earnings into withdrawal balance. Maximum INR 5 per credit so plans and extra credits stay profitable.">
                   <Input inputMode="decimal" value={configForm.inrPerCredit} onChange={(e) => setConfigForm((f) => (f ? { ...f, inrPerCredit: e.target.value } : f))} />
                 </Field>
                 <Field label="Minimum withdrawal (INR)" required>

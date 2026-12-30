@@ -464,21 +464,22 @@ export function AdminPage() {
         supportNote: config.supportNote,
         unlockCost: Number(config.unlockCost),
         fieldPrices: {
-          fullName: Number(config.fieldPrices?.fullName ?? 1),
-          email: Number(config.fieldPrices?.email ?? 2),
-          phone: Number(config.fieldPrices?.phone ?? 3),
-          linkedin: Number(config.fieldPrices?.linkedin ?? 1),
+          fullName: Number(config.fieldPrices?.fullName ?? 0),
+          email: Number(config.fieldPrices?.email ?? 0),
+          phone: Number(config.fieldPrices?.phone ?? 0),
+          linkedin: Number(config.fieldPrices?.linkedin ?? 0),
         },
         enrichment: normalizeEnrichment(config.enrichment),
         freePlan: {
           enabled: config.freePlan?.enabled !== false,
-          monthlyCredits: Number(config.freePlan?.monthlyCredits ?? 20),
-          seats: Number(config.freePlan?.seats ?? 2),
-          savedLeads: Number(config.freePlan?.savedLeads ?? 50),
-          searchLimitPerDay: Number(config.freePlan?.searchLimitPerDay ?? 100),
-          unlockLimitPerDay: Number(config.freePlan?.unlockLimitPerDay ?? 25),
+          monthlyCredits: Number(config.freePlan.monthlyCredits ?? 0),
+          seats: Number(config.freePlan.seats ?? 0),
+          savedLeads: Number(config.freePlan.savedLeads ?? 0),
+          searchLimitPerDay: Number(config.freePlan.searchLimitPerDay ?? 0),
+          unlockLimitPerDay: Number(config.freePlan.unlockLimitPerDay ?? 0),
+          maxWorkspaces: Number(config.freePlan.maxWorkspaces ?? 0),
         },
-        starterCredits: Number(config.starterCredits),
+        starterCredits: Number(config.freePlan.monthlyCredits),
         starterPlanId: config.starterPlanId,
         searchLimitPerDay: Number(config.searchLimitPerDay),
         unlockLimitPerDay: Number(config.unlockLimitPerDay),
@@ -531,6 +532,19 @@ export function AdminPage() {
         popular: pkgForm.popular,
         active: pkgForm.active,
       };
+      const partnerCreditInr = Number(config?.referral?.creditToInrPaise ?? 500) / 100;
+      const minPricePerCredit = Math.ceil((partnerCreditInr + 0.01) * 100) / 100;
+      const minExtra = Math.max(1, minPricePerCredit, body.credits > 0 ? Math.ceil(body.price / body.credits) : 1);
+      if (body.credits > 0 && body.price / body.credits < minPricePerCredit) {
+        toast(`Plan price per credit must be at least ${minPricePerCredit} after partner commission limits. Raise the price or reduce credits.`, "error");
+        setBusy(false);
+        return;
+      }
+      if (!Number.isFinite(body.extraCreditPrice) || body.extraCreditPrice < minExtra) {
+        toast(`Extra credit price must be at least ${minExtra} to keep every sale profitable after partner commissions.`, "error");
+        setBusy(false);
+        return;
+      }
       const exists = config?.packages.some((p) => p.id === body.id);
       if (exists) await api.put(`/admin/packages/${body.id}`, body);
       else await api.post("/admin/packages", body);
@@ -605,7 +619,7 @@ export function AdminPage() {
         paymentReference: payForm.reference.trim(),
         amountPaid: Number(payForm.amount || 0),
       });
-      toast("Payment recorded, credits added and plan activated.", "success");
+      toast("Payment recorded and credits added.", "success");
       setPayOpen(false);
       loadOverview();
     } catch (err) {
@@ -772,9 +786,8 @@ export function AdminPage() {
               <h2 className="text-base font-bold text-slate-900">Current configuration</h2>
               <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
                 <div><dt className="text-xs uppercase text-slate-400">Unlock all fields</dt><dd className="font-bold">{config?.unlockCost} credits</dd></div>
-                <div><dt className="text-xs uppercase text-slate-400">Field prices</dt><dd className="font-bold">Name {config?.fieldPrices?.fullName ?? 1} · Email {config?.fieldPrices?.email ?? 2} · Phone {config?.fieldPrices?.phone ?? 3} · LinkedIn {config?.fieldPrices?.linkedin ?? 1}</dd></div>
-                <div><dt className="text-xs uppercase text-slate-400">Free plan</dt><dd className="font-bold">{config?.freePlan?.monthlyCredits ?? 20} credits/mo · {config?.freePlan?.seats ?? 2} seats</dd></div>
-                <div><dt className="text-xs uppercase text-slate-400">Starter credits</dt><dd className="font-bold">{config?.starterCredits}</dd></div>
+                <div><dt className="text-xs uppercase text-slate-400">Field prices</dt><dd className="font-bold">Name {config?.fieldPrices?.fullName ?? 0} · Email {config?.fieldPrices?.email ?? 0} · Phone {config?.fieldPrices?.phone ?? 0} · LinkedIn {config?.fieldPrices?.linkedin ?? 0}</dd></div>
+                <div><dt className="text-xs uppercase text-slate-400">Free plan</dt><dd className="font-bold">{config?.freePlan?.monthlyCredits} credits/mo · {config?.freePlan?.seats} seats</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Search limit / day</dt><dd className="font-bold">{config?.searchLimitPerDay}</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Unlock limit / day</dt><dd className="font-bold">{config?.unlockLimitPerDay}</dd></div>
                 <div><dt className="text-xs uppercase text-slate-400">Export limit / day</dt><dd className="font-bold">{config?.exportLimitPerDay}</dd></div>
@@ -1016,8 +1029,7 @@ export function AdminPage() {
                   <Field label="Support hours"><Input value={config.supportHours} onChange={(e) => setConfig({ ...config, supportHours: e.target.value })} placeholder="Mon–Fri, 9:00–18:00 IST" /></Field>
                   <Field label="Support note"><Input value={config.supportNote} onChange={(e) => setConfig({ ...config, supportNote: e.target.value })} /></Field>
                   <Field label="Unlock all fields cost (credits)" hint="Legacy full-prospect unlock price. Field-level unlock uses the prices below."><Input type="number" min={0} value={config.unlockCost} onChange={(e) => setConfig({ ...config, unlockCost: Number(e.target.value) })} /></Field>
-                  <Field label="Starter credits" hint="Granted once when a workspace is created (Free plan monthly allowance)."><Input type="number" min={0} value={config.starterCredits} onChange={(e) => setConfig({ ...config, starterCredits: Number(e.target.value) })} /></Field>
-                  <Field label="Starter plan"><Select value={config.starterPlanId} onChange={(e) => setConfig({ ...config, starterPlanId: e.target.value })}>{config.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+                  <Field label="Starter plan (when Free plan is off)"><Select value={config.starterPlanId} onChange={(e) => setConfig({ ...config, starterPlanId: e.target.value })}>{config.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
                   <Field label="Search limit per day"><Input type="number" min={1} value={config.searchLimitPerDay} onChange={(e) => setConfig({ ...config, searchLimitPerDay: Number(e.target.value) })} /></Field>
                   <Field label="Unlock limit per day"><Input type="number" min={1} value={config.unlockLimitPerDay} onChange={(e) => setConfig({ ...config, unlockLimitPerDay: Number(e.target.value) })} /></Field>
                   <Field label="Export limit per day"><Input type="number" min={1} value={config.exportLimitPerDay} onChange={(e) => setConfig({ ...config, exportLimitPerDay: Number(e.target.value) })} /></Field>
@@ -1051,13 +1063,14 @@ export function AdminPage() {
                       />
                       Free plan enabled
                     </label>
-                    <p className="mt-1 text-xs text-slate-400">Controls the configurable Free plan limits for new and existing free workspaces.</p>
+                    <p className="mt-1 text-xs text-slate-400">Controls the configurable Free plan limits for new and existing free workspaces. The free allowance resets each month.</p>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <Field label="Monthly credits"><Input type="number" min={0} value={config.freePlan?.monthlyCredits ?? 20} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, monthlyCredits: Number(e.target.value) } })} /></Field>
-                      <Field label="Team seats"><Input type="number" min={1} value={config.freePlan?.seats ?? 2} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, seats: Number(e.target.value) } })} /></Field>
-                      <Field label="Saved leads"><Input type="number" min={0} value={config.freePlan?.savedLeads ?? 50} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, savedLeads: Number(e.target.value) } })} /></Field>
-                      <Field label="Searches per day"><Input type="number" min={1} value={config.freePlan?.searchLimitPerDay ?? 100} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, searchLimitPerDay: Number(e.target.value) } })} /></Field>
-                      <Field label="Unlocks per day"><Input type="number" min={1} value={config.freePlan?.unlockLimitPerDay ?? 25} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, unlockLimitPerDay: Number(e.target.value) } })} /></Field>
+                      <Field label="Monthly credits" hint="Free wallet allowance each month and at workspace creation. One allowance per account."><Input type="number" min={0} value={config.freePlan.monthlyCredits} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, monthlyCredits: Number(e.target.value) } })} /></Field>
+                      <Field label="Maximum free workspaces" hint="Cap on active free workspaces that get the free allowance. Extra free accounts get no free credits."><Input type="number" min={0} value={config.freePlan.maxWorkspaces ?? 0} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, maxWorkspaces: Number(e.target.value) } })} /></Field>
+                      <Field label="Team seats"><Input type="number" min={1} value={config.freePlan.seats} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, seats: Number(e.target.value) } })} /></Field>
+                      <Field label="Saved leads"><Input type="number" min={0} value={config.freePlan.savedLeads} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, savedLeads: Number(e.target.value) } })} /></Field>
+                      <Field label="Searches per day"><Input type="number" min={1} value={config.freePlan.searchLimitPerDay} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, searchLimitPerDay: Number(e.target.value) } })} /></Field>
+                      <Field label="Unlocks per day"><Input type="number" min={1} value={config.freePlan.unlockLimitPerDay} onChange={(e) => setConfig({ ...config, freePlan: { ...config.freePlan, unlockLimitPerDay: Number(e.target.value) } })} /></Field>
                     </div>
                   </div>
                 </div>
@@ -1551,7 +1564,7 @@ export function AdminPage() {
           <Field label="Credits" required><Input type="number" min={0} value={pkgForm.credits} onChange={(e) => setPkgForm({ ...pkgForm, credits: e.target.value })} /></Field>
           <Field label="Validity (days)"><Input type="number" min={1} value={pkgForm.validityDays} onChange={(e) => setPkgForm({ ...pkgForm, validityDays: e.target.value })} /></Field>
           <Field label="User seats"><Input type="number" min={1} value={pkgForm.seats} onChange={(e) => setPkgForm({ ...pkgForm, seats: e.target.value })} /></Field>
-          <Field label="Extra credit price"><Input type="number" min={0} value={pkgForm.extraCreditPrice} onChange={(e) => setPkgForm({ ...pkgForm, extraCreditPrice: e.target.value })} /></Field>
+          <Field label="Extra credit price" hint="Price per extra credit. Must be at least price ÷ credits so every sale stays profitable."><Input type="number" min={1} value={pkgForm.extraCreditPrice} onChange={(e) => setPkgForm({ ...pkgForm, extraCreditPrice: e.target.value })} /></Field>
           <Field label="Support level"><Input value={pkgForm.supportLevel} onChange={(e) => setPkgForm({ ...pkgForm, supportLevel: e.target.value })} /></Field>
           <div className="flex flex-wrap items-center gap-4 pt-6 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={pkgForm.exportAllowed} onChange={(e) => setPkgForm({ ...pkgForm, exportAllowed: e.target.checked })} className="h-4 w-4" /> Exports</label>
@@ -1607,7 +1620,7 @@ export function AdminPage() {
         open={payOpen}
         onOpenChange={setPayOpen}
         title="Confirm verified payment"
-        description="Credits and the plan are applied only after you record the verified payment reference."
+        description="Credits are applied only after you record the verified payment reference."
         footer={
           <>
             <Button variant="outline" onClick={() => setPayOpen(false)}>Cancel</Button>
@@ -1618,7 +1631,7 @@ export function AdminPage() {
         <div className="space-y-4">
           <Field label="Payment reference" required hint="Invoice number, UTR, transaction ID or receipt number."><Input value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} /></Field>
           <Field label="Amount received"><Input type="number" min={0} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></Field>
-          <Alert tone="info">This records a verified purchase in the ledger, activates the requested plan for this workspace and counts the amount as recorded revenue.</Alert>
+          <Alert tone="info">This records a verified purchase in the ledger and counts the amount as recorded revenue. Package requests activate the requested plan. Extra credit requests add credits only and keep the current plan.</Alert>
         </div>
       </Modal>
 

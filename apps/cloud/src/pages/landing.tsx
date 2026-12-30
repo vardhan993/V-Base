@@ -126,7 +126,7 @@ function DashboardPreview({ fieldPrices }: { fieldPrices: Record<string, number>
     { name: "A**** K******", title: "Head of Partnerships", company: "FinLane", city: "Mumbai, India", email: "a*****@finlane.io" },
     { name: "S***** N***", title: "VP Sales", company: "LedgerOne", city: "Pune, India", email: "s*****@ledgerone.com" },
   ];
-  const allPrice = (fieldPrices.fullName ?? 1) + (fieldPrices.email ?? 2) + (fieldPrices.phone ?? 3) + (fieldPrices.linkedin ?? 1);
+  const allPrice = (fieldPrices.fullName ?? 0) + (fieldPrices.email ?? 0) + (fieldPrices.phone ?? 0) + (fieldPrices.linkedin ?? 0);
   return (
     <div className="relative mx-auto mt-14 max-w-5xl animate-fade-up">
       <div className="absolute -inset-6 rounded-[2rem] bg-gradient-to-r from-cyan-500/20 via-blue-500/10 to-violet-500/20 blur-3xl" aria-hidden />
@@ -156,10 +156,10 @@ function DashboardPreview({ fieldPrices }: { fieldPrices: Record<string, number>
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-200 pt-2.5 text-[10px]">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><UserCheck className="h-3 w-3" /> Name · {fieldPrices.fullName ?? 1} cr</span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Mail className="h-3 w-3" /> Email · {fieldPrices.email ?? 2} cr</span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Phone className="h-3 w-3" /> Phone · {fieldPrices.phone ?? 3} cr</span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Lock className="h-3 w-3" /> LinkedIn · {fieldPrices.linkedin ?? 1} cr</span>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><UserCheck className="h-3 w-3" /> Name · {fieldPrices.fullName ?? 0} cr</span>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Mail className="h-3 w-3" /> Email · {fieldPrices.email ?? 0} cr</span>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Phone className="h-3 w-3" /> Phone · {fieldPrices.phone ?? 0} cr</span>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700"><Lock className="h-3 w-3" /> LinkedIn · {fieldPrices.linkedin ?? 0} cr</span>
                 </div>
               </div>
             ))}
@@ -211,7 +211,7 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
   if (!config) return null;
   const packages = config.packages.slice(0, 4);
   const free = config.freePlan;
-  const fp = config.fieldPrices || { fullName: 1, email: 2, phone: 3, linkedin: 1 };
+  const fp = config.fieldPrices || { fullName: 0, email: 0, phone: 0, linkedin: 0 };
   return (
     <section id="pricing" className="px-4 py-20 sm:px-6">
       <SectionHeading
@@ -220,7 +220,7 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
         body="Every plan includes prospect discovery, masked previews, the credit wallet and the core CRM. Paid plans add more credits, seats, exports and support."
       />
       <div className="mx-auto mt-12 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {free?.enabled !== false && (
+        {free && free.enabled !== false && (
           <div className="glass-panel flex flex-col rounded-2xl p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("common.freePlan")}</h3>
@@ -229,11 +229,11 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
             <p className="mt-2 text-3xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
             <p className="mt-1 text-xs text-slate-400">No card needed · monthly credit reset</p>
             <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free?.monthlyCredits ?? config.starterCredits} free credits per month</li>
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free?.searchLimitPerDay ?? 100} prospect searches per day</li>
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free?.seats ?? 2} team seats</li>
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> Basic CRM and saved leads</li>
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> Upgrade prompts at limits</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.monthlyCredits} free credits every month</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.searchLimitPerDay} searches and {free.unlockLimitPerDay} unlocks per day</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.seats} team seats</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.savedLeads} saved leads and basic CRM</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> Free credits reset monthly</li>
             </ul>
             <Link to={signedIn ? "/app/credits" : "/signup"} className="mt-6 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-center text-sm font-semibold text-white shadow-lg shadow-cyan-500/20">
               {signedIn ? t("landing.openWorkspace") : t("landing.startFree")}
@@ -288,7 +288,7 @@ export function LandingPage() {
     api.get<{ config: PublicConfig }>("/public/config").then((r) => setConfig(r.config)).catch(() => undefined);
   }, []);
   const companyName = config?.companyName || "V-Base";
-  const fieldPrices = config?.fieldPrices || { fullName: 1, email: 2, phone: 3, linkedin: 1 };
+  const fieldPrices = config?.fieldPrices || {};
 
   return (
     <div className="min-h-screen text-slate-900">
@@ -316,9 +316,11 @@ export function LandingPage() {
               Explore V-Base
             </button>
           </div>
-          <p className="mt-4 text-xs text-slate-400">
-            Free plan includes {config?.freePlan?.monthlyCredits ?? config?.starterCredits ?? 20} monthly credits · {config?.freePlan?.seats ?? 2} seats · no payment details required.
-          </p>
+          {config?.freePlan && config.freePlan.enabled !== false && (
+            <p className="mt-4 text-xs text-slate-400">
+              Free plan includes {config.freePlan.monthlyCredits} credits every month · {config.freePlan.seats} seats · {config.freePlan.searchLimitPerDay} searches per day · no payment details required.
+            </p>
+          )}
         </div>
         <DashboardPreview fieldPrices={fieldPrices} />
       </section>

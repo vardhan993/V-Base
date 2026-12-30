@@ -100,7 +100,8 @@ describe("wallet and conversion math", () => {
   it("keeps available balance non-negative after reservations and approval", () => {
     const wallet = { ...defaultWallet(), approvedUnits: 100, reservedUnits: 40 };
     expect(availableUnits(wallet)).toBe(60);
-    expect(availablePaise(wallet, DEFAULT_REFERRAL_CONFIG)).toBe(600);
+    // Partner credit value is capped at 500 paise (INR 5) to keep every sale profitable.
+    expect(availablePaise(wallet, DEFAULT_REFERRAL_CONFIG)).toBe(300);
     const overReserved = { ...wallet, reservedUnits: 130 };
     expect(availableUnits(overReserved)).toBe(0);
   });

@@ -19,7 +19,20 @@ import { withId, idOf } from "../lib/firebase";
 import { requireCaller } from "../lib/auth";
 import { requirePlatformOwner } from "../lib/admin-auth";
 import { bumpStats, createNotification } from "../lib/access";
-import { DEFAULT_CONFIG, getConfig, mergeEnrichmentConfig, mergeFieldPrices, mergeFreePlan, mergeReferralConfig, type PlatformConfig } from "../lib/config";
+import {
+  DEFAULT_CONFIG,
+  MAX_COMMISSION_BPS,
+  MAX_PARTNER_CREDIT_PAISE,
+  getConfig,
+  mergeEnrichmentConfig,
+  mergeFieldPrices,
+  mergeFreePlan,
+  mergeReferralConfig,
+  normalizePackages,
+  packageProfitability,
+  type PackageDef,
+  type PlatformConfig,
+} from "../lib/config";
 import { invalidatePublicConfigCache } from "../lib/cache";
 import { withIdempotency } from "../lib/idempotency";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
@@ -679,6 +692,17 @@ app.delete("/admin/admins/:uid", async (c) => {
 // Platform configuration, packages, announcements, legal
 // ---------------------------------------------------------------------------
 
+function assertPackagesProfitable(packages: PackageDef[], creditToInrPaise: number): void {
+  const bad = packages.find((p) => !packageProfitability(p, creditToInrPaise).profitable);
+  if (bad) {
+    throw new ApiError(
+      400,
+      "PACKAGE_NOT_PROFITABLE",
+      `Plan ${bad.name} would make a loss after partner commissions. Raise the price, reduce credits, or raise the extra credit price.`
+    );
+  }
+}
+
 const PackageSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{2,40}$/),
   name: z.string().trim().min(1).max(80),
@@ -718,6 +742,7 @@ const ConfigSchema = z.object({
       savedLeads: z.number().int().min(0).max(100_000).optional(),
       searchLimitPerDay: z.number().int().min(1).max(100_000).optional(),
       unlockLimitPerDay: z.number().int().min(1).max(100_000).optional(),
+      maxWorkspaces: z.number().int().min(0).max(100_000).optional(),
     })
     .optional(),
   enrichment: z
@@ -783,7 +808,7 @@ const ConfigSchema = z.object({
   referral: z
     .object({
       enabled: z.boolean().optional(),
-      defaultCommissionBps: z.number().int().min(0).max(10_000).optional(),
+      defaultCommissionBps: z.number().int().min(0).max(MAX_COMMISSION_BPS).optional(),
       tiers: z
         .array(
           z.object({
@@ -791,16 +816,16 @@ const ConfigSchema = z.object({
             name: z.string().trim().min(1).max(80),
             minApprovedLeads: z.number().int().min(0).max(1_000_000),
             minUnlocks: z.number().int().min(0).max(1_000_000),
-            commissionBps: z.number().int().min(0).max(10_000),
+            commissionBps: z.number().int().min(0).max(MAX_COMMISSION_BPS),
           })
         )
         .max(20)
         .optional(),
-      categoryRates: z.record(z.string(), z.number().int().min(0).max(10_000)).optional(),
+      categoryRates: z.record(z.string(), z.number().int().min(0).max(MAX_COMMISSION_BPS)).optional(),
       minCommissionUnits: z.number().int().min(0).max(100_000_000).optional(),
       maxCommissionUnits: z.number().int().min(0).max(100_000_000).nullable().optional(),
       allowFractionalCredits: z.boolean().optional(),
-      creditToInrPaise: z.number().int().min(1).max(100_000_000).optional(),
+      creditToInrPaise: z.number().int().min(1).max(MAX_PARTNER_CREDIT_PAISE).optional(),
       minWithdrawalPaise: z.number().int().min(0).max(1_000_000_000).optional(),
       commissionApprovalRequired: z.boolean().optional(),
       dataSourceNotice: z.string().trim().max(2000).optional(),
@@ -848,7 +873,7 @@ app.put("/admin/config", async (c) => {
       active: a.active,
       createdAt: a.createdAt || nowIso(),
     })),
-    packages: body.packages ? body.packages : current.packages,
+    packages: body.packages ? normalizePackages(body.packages) : current.packages,
     referral: mergeReferralConfig(body.referral ? { ...current.referral, ...body.referral } : current.referral),
     festivalTheme: {
       ...current.festivalTheme,
@@ -857,6 +882,9 @@ app.put("/admin/config", async (c) => {
     paymentMode: "manual",
     updatedAt: nowIso(),
   };
+  assertPackagesProfitable(next.packages, next.referral.creditToInrPaise);
+  // Free plan monthly credits are the single source of truth for starter grants.
+  next.starterCredits = next.freePlan.enabled !== false ? next.freePlan.monthlyCredits : Math.max(0, Math.round(Number(next.starterCredits) || 0));
   const merged: PlatformConfig = { ...DEFAULT_CONFIG, ...next, referral: next.referral };
   await commit(c.env, [updateWrite(c.env, "settings/platform", merged as unknown as Record<string, unknown>)]);
   await invalidatePublicConfigCache();
@@ -866,8 +894,9 @@ app.put("/admin/config", async (c) => {
 
 app.post("/admin/packages", async (c) => {
   const admin = await requireAdmin(c);
-  const pkg = PackageSchema.parse(await c.req.json().catch(() => ({})));
+  const pkg = normalizePackages([PackageSchema.parse(await c.req.json().catch(() => ({})))])[0];
   const current = await getConfig(c.env);
+  assertPackagesProfitable([pkg], current.referral.creditToInrPaise);
   if (current.packages.some((p) => p.id === pkg.id)) throw new ApiError(409, "PACKAGE_EXISTS", "A package with this ID already exists.");
   const packages = [...current.packages, pkg];
   await commit(c.env, [updateWrite(c.env, "settings/platform", { ...current, packages, updatedAt: nowIso() } as unknown as Record<string, unknown>)]);
@@ -879,8 +908,9 @@ app.post("/admin/packages", async (c) => {
 app.put("/admin/packages/:id", async (c) => {
   const admin = await requireAdmin(c);
   const id = c.req.param("id");
-  const pkg = PackageSchema.parse({ ...(await c.req.json().catch(() => ({}))), id });
+  const pkg = normalizePackages([PackageSchema.parse({ ...(await c.req.json().catch(() => ({}))), id })])[0];
   const current = await getConfig(c.env);
+  assertPackagesProfitable([pkg], current.referral.creditToInrPaise);
   const exists = current.packages.some((p) => p.id === id);
   const packages = exists ? current.packages.map((p) => (p.id === id ? pkg : p)) : [...current.packages, pkg];
   await commit(c.env, [updateWrite(c.env, "settings/platform", { ...current, packages, updatedAt: nowIso() } as unknown as Record<string, unknown>)]);
@@ -1014,14 +1044,16 @@ app.patch("/admin/credits/requests/:id", async (c) => {
   if (body.status === "paid") {
     if (!body.paymentReference) throw new ApiError(400, "PAYMENT_REFERENCE_REQUIRED", "Enter the payment reference before marking as paid.");
     const credits = Number(reqData.credits || 0);
+    const reqKind = String(reqData.kind || "plan");
     const outcome = await adjustCredits(c.env, admin, {
       orgId,
       action: "purchase",
       credits,
-      reason: `Package ${String(reqData.packageName || reqData.packageId)} — verified payment`,
+      reason: `${reqKind === "extra" ? "Extra credits" : "Package"} ${String(reqData.packageName || reqData.packageId)} — verified payment`,
       paymentReference: body.paymentReference,
       verifiedPayment: true,
       amountPaid: body.amountPaid || Number(reqData.price || 0),
+      purchaseType: reqKind === "extra" ? "extra_credits" : "credit",
     });
     updates.status = "paid";
     updates.paymentReference = body.paymentReference;
@@ -1032,7 +1064,8 @@ app.patch("/admin/credits/requests/:id", async (c) => {
     const config = await getConfig(c.env);
     const pkg = config.packages.find((p) => p.id === String(reqData.packageId));
     const orgDoc = await getDoc(c.env, `orgs/${orgId}`);
-    if (pkg && orgDoc) {
+    // Extra credit purchases add credits only and keep the current plan unchanged.
+    if (reqKind !== "extra" && pkg && orgDoc) {
       await commit(c.env, [
         updateWrite(c.env, `orgs/${orgId}`, {
           planId: pkg.id,

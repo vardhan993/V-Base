@@ -15,7 +15,7 @@ import {
   type Write,
 } from "../lib/firebase";
 import { requireAdmin } from "../lib/admin-auth";
-import { getConfig } from "../lib/config";
+import { getConfig, MAX_PARTNER_CREDIT_PAISE } from "../lib/config";
 import { withIdempotency } from "../lib/idempotency";
 import {
   approvePartnerCommission,
@@ -1237,7 +1237,7 @@ app.patch("/admin/withdrawals/:id", async (c) => {
       reason,
       paymentReference: body.paymentReference.trim(),
     });
-    return { ok: true, status: target, amountPaise, wallet: walletResponse(next, { creditToInrPaise: conversionRate || 1000 }) };
+    return { ok: true, status: target, amountPaise, wallet: walletResponse(next, { creditToInrPaise: conversionRate || MAX_PARTNER_CREDIT_PAISE }) };
   }
   throw new ApiError(409, "WITHDRAWAL_RETRY", "The withdrawal update hit concurrent activity. Try again.");
     }

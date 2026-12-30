@@ -40,7 +40,7 @@ export function PricingPage() {
           </p>
           {config?.freePlan && (
             <p className="ai-pill mx-auto mt-4 w-fit rounded-full px-3.5 py-1.5 text-xs font-semibold text-indigo-700">
-              Free plan: {config.freePlan.monthlyCredits} credits / month · {config.freePlan.seats} seats · basic CRM · no card needed
+              Free plan: {config.freePlan.monthlyCredits} credits every month · {config.freePlan.seats} seats · basic CRM · no card needed
             </p>
           )}
         </div>
@@ -49,18 +49,19 @@ export function PricingPage() {
           <>
             <p className="mt-4 text-center text-xs text-slate-400">Display currency: {currency}. Converted prices are indicative only. The administrator confirms the final amount before credit allocation.</p>
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
-              {config.freePlan?.enabled !== false && (
+              {config.freePlan && config.freePlan.enabled !== false && (
                 <div className="glass-panel flex flex-col rounded-2xl border-emerald-200/60 p-7">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Free plan</h2>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Free</span>
                   </div>
-                  <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
-                  <p className="mt-1 text-xs text-slate-400">No payment details required</p>
+                <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
+                  <p className="mt-1 text-xs text-slate-400">No payment details required · free credits reset each month</p>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan?.monthlyCredits ?? config.starterCredits} free credits per month</li>
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan?.seats ?? 2} user seats</li>
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan?.searchLimitPerDay ?? 100} searches and {config.freePlan?.unlockLimitPerDay ?? 25} unlocks per day</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.monthlyCredits} free credits per month, reset each month</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.seats} user seats</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.searchLimitPerDay} searches and {config.freePlan.unlockLimitPerDay} unlocks per day</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.savedLeads} saved leads</li>
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Basic CRM and upgrade prompts at limits</li>
                   </ul>
                   <Link to={signedIn ? "/app/credits" : "/signup"} className="mt-6 rounded-xl border border-slate-300 px-4 py-3 text-center text-sm font-semibold text-slate-800 hover:border-indigo-400">
@@ -81,11 +82,12 @@ export function PricingPage() {
                   <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Credits</dt><dd className="font-bold text-slate-900">{p.credits.toLocaleString()}</dd></div>
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">User seats</dt><dd className="font-bold text-slate-900">{p.seats}</dd></div>
-                    <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Extra credit</dt><dd className="font-bold text-slate-900">{formatPrice(p.extraCreditPrice, p.currency)}</dd></div>
+                    <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Extra credit (each)</dt><dd className="font-bold text-slate-900">{formatPrice(p.extraCreditPrice, p.currency)}</dd></div>
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Exports</dt><dd className="font-bold text-slate-900">{p.exportAllowed ? "Included" : "Not included"}</dd></div>
                   </dl>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {p.credits.toLocaleString()} unlock credits (per-field prices apply)</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Extra credits available at {formatMoney(p.extraCreditPrice, p.currency)} each</li>
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Bulk unlock: {p.bulkUnlockAllowed ? "included" : "not included"}</li>
                     <li className="flex gap-2"><Phone className="h-4 w-4 text-emerald-500" /> {p.supportLevel}</li>
                     {p.features.map((f) => (
@@ -138,7 +140,9 @@ export function PricingPage() {
                 <ul className="mt-4 space-y-2 text-sm text-slate-600">
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Every credit change appears in your immutable ledger.</li>
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Credits are never added from a browser success message.</li>
-                  <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Contact fields are priced separately: name {config.fieldPrices?.fullName ?? 1}, email {config.fieldPrices?.email ?? 2}, phone {config.fieldPrices?.phone ?? 3}, LinkedIn {config.fieldPrices?.linkedin ?? 1} credits.</li>
+                  {config.fieldPrices && (
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Contact fields are priced separately: name {config.fieldPrices.fullName}, email {config.fieldPrices.email}, phone {config.fieldPrices.phone}, LinkedIn {config.fieldPrices.linkedin} credits.</li>
+                  )}
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Each field unlock is one atomic transaction and is never charged twice to the same workspace.</li>
                 </ul>
                 <Link to={signedIn ? "/app/credits" : "/signup"} className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700">

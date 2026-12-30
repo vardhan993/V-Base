@@ -64,6 +64,19 @@ export interface ReferralConfig {
   customerReferralMaxRenewals: number;
 }
 
+// Commission share cap. The platform keeps at least half of every referred sale.
+export const MAX_COMMISSION_BPS = 5000;
+
+// Maximum INR value (paise) of one partner credit. Partners withdraw earnings at
+// this rate, so it must stay below the sale price of every credit.
+export const MAX_PARTNER_CREDIT_PAISE = 500;
+
+// Minimum sale price per credit in rupees. At the 50% commission caps the
+// platform keeps at least 50% of the sale and pays at most 50% of partner
+// credit value on unlocks, so any sale price above MAX_PARTNER_CREDIT_PAISE
+// stays profitable even when both commissions apply to the same credits.
+export const MIN_CREDIT_SALE_PRICE = Math.ceil(MAX_PARTNER_CREDIT_PAISE + 1) / 100;
+
 export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
   enabled: true,
   defaultCommissionBps: 2000,
@@ -77,7 +90,7 @@ export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
   minCommissionUnits: 0,
   maxCommissionUnits: null,
   allowFractionalCredits: true,
-  creditToInrPaise: 1000,
+  creditToInrPaise: MAX_PARTNER_CREDIT_PAISE,
   minWithdrawalPaise: 50000,
   commissionApprovalRequired: true,
   dataSourceNotice:
@@ -105,14 +118,14 @@ export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined |
           name: String(t?.name || t?.id || `Tier ${i + 1}`).trim().slice(0, 80),
           minApprovedLeads: int(t?.minApprovedLeads, 0, 0, 1_000_000),
           minUnlocks: int(t?.minUnlocks, 0, 0, 1_000_000),
-          commissionBps: int(t?.commissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, 10_000),
+          commissionBps: int(t?.commissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, MAX_COMMISSION_BPS),
         }))
       : DEFAULT_REFERRAL_CONFIG.tiers.map((t) => ({ ...t }));
   const categoryRates: Record<string, number> = {};
   if (src.categoryRates && typeof src.categoryRates === "object") {
     for (const [k, v] of Object.entries(src.categoryRates)) {
       const n = typeof v === "number" ? Math.round(v) : Number.NaN;
-      if (k.trim() && Number.isFinite(n)) categoryRates[k.trim().slice(0, 80)] = Math.min(10_000, Math.max(0, n));
+      if (k.trim() && Number.isFinite(n)) categoryRates[k.trim().slice(0, 80)] = Math.min(MAX_COMMISSION_BPS, Math.max(0, n));
     }
   }
   const max = src.maxCommissionUnits === null ? null : src.maxCommissionUnits === undefined ? DEFAULT_REFERRAL_CONFIG.maxCommissionUnits : int(src.maxCommissionUnits, 0, 0, 100_000_000);
@@ -120,18 +133,18 @@ export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined |
     ...DEFAULT_REFERRAL_CONFIG,
     ...src,
     enabled: src.enabled !== false,
-    defaultCommissionBps: int(src.defaultCommissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, 10_000),
+    defaultCommissionBps: int(src.defaultCommissionBps, DEFAULT_REFERRAL_CONFIG.defaultCommissionBps, 0, MAX_COMMISSION_BPS),
     tiers,
     categoryRates,
     minCommissionUnits: int(src.minCommissionUnits, DEFAULT_REFERRAL_CONFIG.minCommissionUnits, 0, 100_000_000),
     maxCommissionUnits: max,
     allowFractionalCredits: src.allowFractionalCredits !== false,
-    creditToInrPaise: int(src.creditToInrPaise, DEFAULT_REFERRAL_CONFIG.creditToInrPaise, 1, 100_000_000),
+    creditToInrPaise: int(src.creditToInrPaise, DEFAULT_REFERRAL_CONFIG.creditToInrPaise, 1, MAX_PARTNER_CREDIT_PAISE),
     minWithdrawalPaise: int(src.minWithdrawalPaise, DEFAULT_REFERRAL_CONFIG.minWithdrawalPaise, 0, 1_000_000_000),
     commissionApprovalRequired: src.commissionApprovalRequired !== false,
     dataSourceNotice: String(src.dataSourceNotice ?? DEFAULT_REFERRAL_CONFIG.dataSourceNotice).slice(0, 2000),
     customerReferralEnabled: src.customerReferralEnabled !== false,
-    customerReferralRateBps: int(src.customerReferralRateBps, DEFAULT_REFERRAL_CONFIG.customerReferralRateBps, 0, 10_000),
+    customerReferralRateBps: int(src.customerReferralRateBps, DEFAULT_REFERRAL_CONFIG.customerReferralRateBps, 0, MAX_COMMISSION_BPS),
     customerReferralRecurringEnabled: src.customerReferralRecurringEnabled === true,
     customerReferralEligibilityDays: int(src.customerReferralEligibilityDays, DEFAULT_REFERRAL_CONFIG.customerReferralEligibilityDays, 0, 3650),
     customerReferralApprovalRequired: src.customerReferralApprovalRequired !== false,
@@ -143,7 +156,7 @@ export function mergeReferralConfig(input: Partial<ReferralConfig> | undefined |
             const out: Record<string, number> = {};
             for (const [k, v] of Object.entries(src.customerReferralRatesByType as Record<string, unknown>)) {
               const n = typeof v === "number" ? Math.round(v) : Number.NaN;
-              if (k.trim() && Number.isFinite(n)) out[k.trim().slice(0, 40)] = Math.min(10_000, Math.max(0, n));
+              if (k.trim() && Number.isFinite(n)) out[k.trim().slice(0, 40)] = Math.min(MAX_COMMISSION_BPS, Math.max(0, n));
             }
             return out;
           })()
@@ -163,16 +176,24 @@ export interface FreePlanConfig {
   savedLeads: number;
   searchLimitPerDay: number;
   unlockLimitPerDay: number;
+  // Cap on active free workspaces that hold the free allowance.
+  maxWorkspaces: number;
 }
 
 export const DEFAULT_FREE_PLAN: FreePlanConfig = {
   enabled: true,
-  monthlyCredits: 20,
-  seats: 2,
-  savedLeads: 50,
-  searchLimitPerDay: 100,
-  unlockLimitPerDay: 25,
+  monthlyCredits: 50,
+  seats: 3,
+  savedLeads: 100,
+  searchLimitPerDay: 200,
+  unlockLimitPerDay: 50,
+  maxWorkspaces: 500,
 };
+
+export function freePlanCredits(config: Pick<PlatformConfig, "freePlan" | "starterCredits">): number {
+  const monthly = config.freePlan?.enabled !== false ? config.freePlan?.monthlyCredits : config.starterCredits;
+  return Math.max(0, Math.round(Number(monthly) || 0));
+}
 
 export function mergeFieldPrices(input: Partial<FieldPrices> | undefined | null): FieldPrices {
   const out: FieldPrices = { ...DEFAULT_FIELD_PRICES };
@@ -197,6 +218,7 @@ export function mergeFreePlan(input: Partial<FreePlanConfig> | undefined | null)
     savedLeads: num(src.savedLeads, DEFAULT_FREE_PLAN.savedLeads, 0, 100000),
     searchLimitPerDay: num(src.searchLimitPerDay, DEFAULT_FREE_PLAN.searchLimitPerDay, 1, 100000),
     unlockLimitPerDay: num(src.unlockLimitPerDay, DEFAULT_FREE_PLAN.unlockLimitPerDay, 1, 100000),
+    maxWorkspaces: num(src.maxWorkspaces, DEFAULT_FREE_PLAN.maxWorkspaces, 0, 100000),
   };
 }
 
@@ -320,28 +342,28 @@ export const DEFAULT_PACKAGES: PackageDef[] = [
     name: "Starter",
     price: 999,
     currency: "INR",
-    credits: 100,
+    credits: 120,
     validityDays: 365,
-    seats: 2,
+    seats: 3,
     exportAllowed: false,
     bulkUnlockAllowed: false,
     supportLevel: "Email support",
     extraCreditPrice: 12,
-    features: ["100 prospect unlocks", "2 user seats", "Masked prospect search", "Core CRM", "No exports"],
+    features: ["Masked prospect search", "Core CRM", "Saved searches", "No exports"],
   },
   {
     id: "growth",
     name: "Growth",
     price: 2999,
     currency: "INR",
-    credits: 350,
+    credits: 420,
     validityDays: 365,
     seats: 5,
     exportAllowed: true,
     bulkUnlockAllowed: false,
     supportLevel: "Priority email support",
     extraCreditPrice: 10,
-    features: ["350 prospect unlocks", "5 user seats", "Core CRM + pipeline", "CSV exports", "Saved searches"],
+    features: ["Core CRM + pipeline", "CSV exports", "Saved searches", "Priority email support"],
     popular: true,
   },
   {
@@ -349,44 +371,86 @@ export const DEFAULT_PACKAGES: PackageDef[] = [
     name: "Professional",
     price: 5999,
     currency: "INR",
-    credits: 800,
+    credits: 900,
     validityDays: 365,
     seats: 10,
     exportAllowed: true,
     bulkUnlockAllowed: true,
     supportLevel: "Priority support",
     extraCreditPrice: 8,
-    features: ["800 prospect unlocks", "10 user seats", "Bulk unlock", "CSV + JSON backups", "Automation rules"],
+    features: ["Bulk unlock", "CSV + JSON backups", "Automation rules", "Priority support"],
   },
   {
     id: "business",
     name: "Business",
     price: 11999,
     currency: "INR",
-    credits: 1800,
+    credits: 1900,
     validityDays: 365,
     seats: 25,
     exportAllowed: true,
     bulkUnlockAllowed: true,
     supportLevel: "Dedicated support",
     extraCreditPrice: 7,
-    features: ["1,800 prospect unlocks", "25 user seats", "Bulk unlock", "Full exports", "Priority support"],
+    features: ["Bulk unlock", "Full exports", "Automation rules", "Dedicated support"],
   },
   {
     id: "enterprise",
     name: "Enterprise",
     price: 29999,
     currency: "INR",
-    credits: 5000,
+    credits: 5200,
     validityDays: 365,
     seats: 100,
     exportAllowed: true,
     bulkUnlockAllowed: true,
     supportLevel: "Dedicated support",
     extraCreditPrice: 6,
-    features: ["5,000 prospect unlocks", "100 user seats", "Bulk unlock", "Full exports", "Custom onboarding"],
+    features: ["Bulk unlock", "Full exports", "Priority support", "Custom onboarding"],
   },
 ];
+
+// Profit check for one plan and its extra credits. Uses the maximum allowed
+// commission rates so a later rate change cannot turn a sale into a loss.
+export function packageProfitability(
+  pkg: Pick<PackageDef, "price" | "credits" | "extraCreditPrice">,
+  creditToInrPaise = MAX_PARTNER_CREDIT_PAISE
+): { revenuePerCreditPaise: number; extraCreditPaise: number; planMarginPaise: number; extraMarginPaise: number; profitable: boolean } {
+  const partnerCreditPaise = Math.max(0, Math.min(MAX_PARTNER_CREDIT_PAISE, Math.round(creditToInrPaise)));
+  const commissionOnPaise = (amount: number) => Math.floor((amount * MAX_COMMISSION_BPS) / 10000);
+  const contributorPaise = commissionOnPaise(partnerCreditPaise);
+  const price = Math.max(0, Number(pkg.price) || 0);
+  const credits = Math.max(0, Math.round(Number(pkg.credits) || 0));
+  const revenuePerCreditPaise = credits > 0 ? Math.floor((price * 100) / credits) : 0;
+  const extraCreditPaise = Math.round(Math.max(0, Number(pkg.extraCreditPrice) || 0) * 100);
+  const planMarginPaise = revenuePerCreditPaise - commissionOnPaise(revenuePerCreditPaise) - contributorPaise;
+  const extraMarginPaise = extraCreditPaise - commissionOnPaise(extraCreditPaise) - contributorPaise;
+  return {
+    revenuePerCreditPaise,
+    extraCreditPaise,
+    planMarginPaise,
+    extraMarginPaise,
+    profitable: (credits === 0 || planMarginPaise > 0) && extraMarginPaise > 0,
+  };
+}
+
+// Features that repeat the numeric credits/seats fields are removed so the UI
+// can never show two different numbers for the same plan. Extra credit price is
+// floored at the plan's own price per credit and at MIN_CREDIT_SALE_PRICE so
+// every sale stays profitable.
+const DUPLICATE_PLAN_FEATURE = /^\s*\d[\d,]*\s+(prospect\s+unlocks?|unlock\s+credits?|user\s+seats?|team\s+seats?)\s*$/i;
+
+export function normalizePackages(packages: PackageDef[]): PackageDef[] {
+  return (Array.isArray(packages) ? packages : []).map((p) => {
+    const price = Math.max(0, Number(p.price) || 0);
+    const credits = Math.max(0, Math.round(Number(p.credits) || 0));
+    const floor = credits > 0 ? Math.max(1, Math.ceil(price / credits), MIN_CREDIT_SALE_PRICE) : Math.max(1, MIN_CREDIT_SALE_PRICE);
+    const rawExtra = Number(p.extraCreditPrice);
+    const extraCreditPrice = Number.isFinite(rawExtra) && rawExtra > 0 ? Math.max(rawExtra, floor) : floor;
+    const features = Array.isArray(p.features) ? p.features.filter((f) => !DUPLICATE_PLAN_FEATURE.test(String(f))) : [];
+    return { ...p, price, credits, extraCreditPrice, features };
+  });
+}
 
 export const DEFAULT_CONFIG: PlatformConfig = {
   companyName: "V-Base",
@@ -397,7 +461,7 @@ export const DEFAULT_CONFIG: PlatformConfig = {
   freePlan: { ...DEFAULT_FREE_PLAN },
   enrichment: { ...DEFAULT_ENRICHMENT, fieldPrices: { ...DEFAULT_ENRICH_PRICES } },
   categoryCosts: {},
-  starterCredits: 20,
+  starterCredits: DEFAULT_FREE_PLAN.monthlyCredits,
   starterPlanId: "starter",
   packages: DEFAULT_PACKAGES,
   searchLimitPerDay: 500,
@@ -677,10 +741,14 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
   const doc = await getDoc(env, "settings/platform");
   if (!doc) return DEFAULT_CONFIG;
   const data = doc.data as Partial<PlatformConfig>;
+  const freePlan = mergeFreePlan(data.freePlan);
   return {
     ...DEFAULT_CONFIG,
     ...data,
-    packages: Array.isArray(data.packages) && data.packages.length > 0 ? data.packages : DEFAULT_CONFIG.packages,
+    packages: normalizePackages(Array.isArray(data.packages) && data.packages.length > 0 ? data.packages : DEFAULT_CONFIG.packages),
+    freePlan,
+    // Free plan monthly credits are the single source of truth for free workspaces.
+    starterCredits: freePlan.enabled !== false ? freePlan.monthlyCredits : Math.max(0, Math.round(Number(data.starterCredits ?? DEFAULT_CONFIG.starterCredits) || 0)),
     modules: { ...DEFAULT_CONFIG.modules, ...(data.modules || {}) },
     legal: mergeLegal(data.legal as Record<string, LegalDoc> | undefined),
     legalEntity: {
@@ -690,7 +758,6 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
     maintenance: { ...DEFAULT_CONFIG.maintenance, ...(data.maintenance || {}) },
     categoryCosts: data.categoryCosts || {},
     fieldPrices: mergeFieldPrices(data.fieldPrices),
-    freePlan: mergeFreePlan(data.freePlan),
     enrichment: mergeEnrichmentConfig(data.enrichment),
     referral: mergeReferralConfig(data.referral),
     festivalTheme: {
