@@ -89,3 +89,9 @@ export async function cacheAside<T>(
 export async function invalidateOrgCache(orgId: string, driver: CacheDriver = defaultCache): Promise<void> {
   await driver.clear(`vbase:org:${encodeURIComponent(orgId)}:`);
 }
+
+export const PUBLIC_CONFIG_CACHE_KEY = cacheKey(["public", "config"], { namespace: "public", version: "v1" });
+
+export async function invalidatePublicConfigCache(driver: CacheDriver = defaultCache): Promise<void> {
+  await driver.delete(PUBLIC_CONFIG_CACHE_KEY);
+}

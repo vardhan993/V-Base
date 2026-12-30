@@ -5,6 +5,7 @@ import { ApiError, nowIso } from "../lib/http";
 import { commit, getDoc, createWrite, updateWrite } from "../lib/firebase";
 import { requireAdmin } from "../lib/admin-auth";
 import { collectCollection, writePlatformAudit } from "../lib/referral";
+import { paginateByField, parsePageParams } from "../lib/pagination";
 import { hashKey } from "../lib/prospects";
 
 const app = new Hono<AppEnv>();
@@ -132,8 +133,16 @@ app.get("/admin/referrals/fraud-alerts", async (c) => {
     alerts.push(existing ? { id: alertId, ...existing.data } : alert);
   }
 
-  alerts.sort((a, b) => Number(b.riskScore || 0) - Number(a.riskScore || 0));
-  return c.json({ alerts, total: alerts.length });
+  alerts.sort((a, b) => Number(b.riskScore || 0) - Number(a.riskScore || 0) || String(a.id).localeCompare(String(b.id)));
+  const params = parsePageParams(new URL(c.req.url).searchParams);
+  const page = paginateByField(alerts as Array<Record<string, any>>, params, "id");
+  return c.json({
+    alerts: page.items,
+    total: alerts.length,
+    pageSize: params.pageSize,
+    nextCursor: page.nextCursor || null,
+    hasMore: page.hasMore,
+  });
 });
 
 const resolveSchema = z.object({

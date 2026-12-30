@@ -10,6 +10,8 @@ import { ApiError, nowIso, randomId } from "../lib/http";
 import { commit, createWrite, getDoc, listCollection, updateWrite } from "../lib/firebase";
 import { requireOrg } from "../lib/auth";
 import { rateLimit, requireWorkspaceAdmin, writeAudit } from "../lib/access";
+import { fetchWithTimeout } from "../lib/timeout";
+import { getCircuitBreaker } from "../lib/circuitBreaker";
 import {
   MAX_WEBHOOK_ATTEMPTS,
   WEBHOOK_EVENTS,
@@ -167,27 +169,45 @@ app.post("/integrations/webhook/test", async (c) => {
   let ok = false;
   let status = 0;
   let error = "";
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(String(cfg.url), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "V-Base-Webhooks/1.0",
-        "X-V-Base-Event": "webhook.test",
-        "X-V-Base-Timestamp": timestamp,
-        "X-V-Base-Signature": `sha256=${signature}`,
-      },
-      body: payload,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    status = res.status;
-    ok = res.ok;
-    if (!res.ok) error = `Endpoint returned HTTP ${res.status}.`;
-  } catch {
-    error = "The webhook endpoint could not be reached within 8 seconds.";
+  const host = (() => {
+    try {
+      return new URL(String(cfg.url)).host;
+    } catch {
+      return "invalid";
+    }
+  })();
+  const breaker = getCircuitBreaker(`webhook:${host}`, { failureThreshold: 3, recoveryMs: 30_000 });
+  if (!breaker.canExecute()) {
+    error = "This webhook endpoint is temporarily paused after repeated failures.";
+  } else {
+    try {
+      const res = await fetchWithTimeout(
+        String(cfg.url),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "V-Base-Webhooks/1.0",
+            "X-V-Base-Event": "webhook.test",
+            "X-V-Base-Timestamp": timestamp,
+            "X-V-Base-Signature": `sha256=${signature}`,
+          },
+          body: payload,
+        },
+        8000
+      );
+      status = res.status;
+      ok = res.ok;
+      if (!res.ok) {
+        breaker.recordFailure();
+        error = `Endpoint returned HTTP ${res.status}.`;
+      } else {
+        breaker.recordSuccess();
+      }
+    } catch {
+      breaker.recordFailure();
+      error = "The webhook endpoint could not be reached within 8 seconds.";
+    }
   }
   const now = nowIso();
   const logId = randomId("intlog");

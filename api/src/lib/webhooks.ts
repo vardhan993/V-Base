@@ -12,6 +12,8 @@
 import type { Env } from "../env";
 import type { AppContext } from "./types";
 import { nowIso, randomId } from "./http";
+import { fetchWithTimeout } from "./timeout";
+import { getCircuitBreaker } from "./circuitBreaker";
 import {
   commit,
   createWrite,
@@ -253,28 +255,46 @@ export async function attemptWebhookDelivery(
   let ok = false;
   let status = 0;
   let error = "";
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "V-Base-Webhooks/1.0",
-        "X-V-Base-Event": delivery.event,
-        "X-V-Base-Delivery": delivery.id,
-        "X-V-Base-Timestamp": timestamp,
-        "X-V-Base-Signature": `sha256=${signature}`,
-      },
-      body: delivery.payload,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    status = res.status;
-    ok = res.ok;
-    if (!ok) error = `Endpoint returned HTTP ${res.status}.`;
-  } catch {
-    error = "The webhook endpoint could not be reached within 8 seconds.";
+  const host = (() => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "invalid";
+    }
+  })();
+  const breaker = getCircuitBreaker(`webhook:${host}`, { failureThreshold: 3, recoveryMs: 30_000 });
+  if (!breaker.canExecute()) {
+    error = "The webhook endpoint is temporarily paused after repeated failures.";
+  } else {
+    try {
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "V-Base-Webhooks/1.0",
+            "X-V-Base-Event": delivery.event,
+            "X-V-Base-Delivery": delivery.id,
+            "X-V-Base-Timestamp": timestamp,
+            "X-V-Base-Signature": `sha256=${signature}`,
+          },
+          body: delivery.payload,
+        },
+        8000
+      );
+      status = res.status;
+      ok = res.ok;
+      if (!ok) {
+        breaker.recordFailure();
+        error = `Endpoint returned HTTP ${res.status}.`;
+      } else {
+        breaker.recordSuccess();
+      }
+    } catch {
+      breaker.recordFailure();
+      error = "The webhook endpoint could not be reached within 8 seconds.";
+    }
   }
 
   const attempts = (Number(delivery.attempts) || 0) + 1;

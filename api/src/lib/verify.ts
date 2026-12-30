@@ -3,6 +3,9 @@
 // checks are limited to syntax, format, role/disposable classification and
 // DNS MX lookups (through DNS-over-HTTPS). No external provider is called.
 
+import { fetchWithTimeout } from "./timeout";
+import { getCircuitBreaker } from "./circuitBreaker";
+
 export type EmailStatus = "verified" | "valid_format" | "risky" | "invalid" | "unverified" | "not_found";
 export type PhoneStatus = "verified" | "valid_format" | "invalid" | "unverified" | "not_found";
 
@@ -137,22 +140,29 @@ export async function checkDomainMx(domain: string): Promise<MxResult> {
   if (!/^[a-z0-9.-]{2,253}$/.test(clean) || clean.startsWith("-") || clean.endsWith("-")) {
     return { checked: false, hasMx: false, records: [], error: "Invalid domain." };
   }
+  const breaker = getCircuitBreaker("dns-mx", { failureThreshold: 3, recoveryMs: 30_000 });
+  if (!breaker.canExecute()) {
+    return { checked: false, hasMx: false, records: [], error: "DNS lookup is temporarily paused. Try again shortly." };
+  }
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=MX`, {
-      headers: { Accept: "application/dns-json" },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return { checked: false, hasMx: false, records: [], error: `DNS lookup failed (${res.status}).` };
+    const res = await fetchWithTimeout(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=MX`,
+      { headers: { Accept: "application/dns-json" } },
+      5000
+    );
+    if (!res.ok) {
+      breaker.recordFailure();
+      return { checked: false, hasMx: false, records: [], error: `DNS lookup failed (${res.status}).` };
+    }
     const json = (await res.json()) as { Status?: number; Answer?: Array<{ type?: number; data?: string }> };
     const records = (json.Answer || [])
       .filter((a) => a.type === 15 && typeof a.data === "string")
       .map((a) => String(a.data).trim())
       .slice(0, 10);
+    breaker.recordSuccess();
     return { checked: true, hasMx: records.length > 0, records, error: "" };
   } catch {
+    breaker.recordFailure();
     return { checked: false, hasMx: false, records: [], error: "DNS lookup could not be completed." };
   }
 }

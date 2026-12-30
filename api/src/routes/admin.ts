@@ -20,6 +20,7 @@ import { requireCaller } from "../lib/auth";
 import { requirePlatformOwner } from "../lib/admin-auth";
 import { bumpStats, createNotification } from "../lib/access";
 import { DEFAULT_CONFIG, getConfig, mergeEnrichmentConfig, mergeFieldPrices, mergeFreePlan, mergeReferralConfig, type PlatformConfig } from "../lib/config";
+import { invalidatePublicConfigCache } from "../lib/cache";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
 
 const app = new Hono<AppEnv>();
@@ -836,6 +837,7 @@ app.put("/admin/config", async (c) => {
   };
   const merged: PlatformConfig = { ...DEFAULT_CONFIG, ...next, referral: next.referral };
   await commit(c.env, [updateWrite(c.env, "settings/platform", merged as unknown as Record<string, unknown>)]);
+  await invalidatePublicConfigCache();
   await platformAudit(c.env, admin, "config.updated", "settings/platform", { keys: Object.keys(body) });
   return c.json({ ok: true, config: merged });
 });
@@ -847,6 +849,7 @@ app.post("/admin/packages", async (c) => {
   if (current.packages.some((p) => p.id === pkg.id)) throw new ApiError(409, "PACKAGE_EXISTS", "A package with this ID already exists.");
   const packages = [...current.packages, pkg];
   await commit(c.env, [updateWrite(c.env, "settings/platform", { ...current, packages, updatedAt: nowIso() } as unknown as Record<string, unknown>)]);
+  await invalidatePublicConfigCache();
   await platformAudit(c.env, admin, "package.created", pkg.id);
   return c.json({ ok: true, packages }, 201);
 });
@@ -859,6 +862,7 @@ app.put("/admin/packages/:id", async (c) => {
   const exists = current.packages.some((p) => p.id === id);
   const packages = exists ? current.packages.map((p) => (p.id === id ? pkg : p)) : [...current.packages, pkg];
   await commit(c.env, [updateWrite(c.env, "settings/platform", { ...current, packages, updatedAt: nowIso() } as unknown as Record<string, unknown>)]);
+  await invalidatePublicConfigCache();
   await platformAudit(c.env, admin, "package.updated", id);
   return c.json({ ok: true, packages });
 });
@@ -870,6 +874,7 @@ app.delete("/admin/packages/:id", async (c) => {
   const packages = current.packages.map((p) => (p.id === id ? { ...p, active: false } : p));
   if (!current.packages.some((p) => p.id === id)) throw new ApiError(404, "NOT_FOUND", "Package not found.");
   await commit(c.env, [updateWrite(c.env, "settings/platform", { ...current, packages, updatedAt: nowIso() } as unknown as Record<string, unknown>)]);
+  await invalidatePublicConfigCache();
   await platformAudit(c.env, admin, "package.archived", id);
   return c.json({ ok: true, packages });
 });
