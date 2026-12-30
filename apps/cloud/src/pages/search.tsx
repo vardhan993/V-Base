@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { Alert, Badge, Button, Card, EmptyState, Input, PageHeader, Skeleton } from "@/components/ui";
+import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
 
 interface SearchResponse {
   query: string;
@@ -25,47 +26,46 @@ export function GlobalSearchPage() {
   const [data, setData] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const debouncedQ = useDebouncedValue(q, 300);
+  const gate = useRef(createRequestGate()).current;
 
-  const runSearch = async (term: string) => {
+  const runSearch = useCallback(async (term: string) => {
     const trimmed = term.trim();
     if (!trimmed) {
+      gate.next();
       setData(null);
+      setLoading(false);
       return;
     }
+    const requestId = gate.next();
     setLoading(true);
     setError("");
     try {
       const res = await api.get<SearchResponse>(`/crm/search?q=${encodeURIComponent(trimmed)}&limit=15`);
+      if (!gate.isCurrent(requestId)) return;
       setData(res);
     } catch (e) {
+      if (!gate.isCurrent(requestId)) return;
       setError(e instanceof ApiError ? e.message : "Search failed.");
     } finally {
-      setLoading(false);
+      if (gate.isCurrent(requestId)) setLoading(false);
     }
-  };
+  }, [gate]);
 
   useEffect(() => {
-    const initial = params.get("q") || "";
-    if (initial) void runSearch(initial);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const term = q.trim();
+    const term = debouncedQ.trim();
     if (!term) {
+      gate.next();
       setData(null);
+      setLoading(false);
       return;
     }
-    const timer = window.setTimeout(() => {
-      const next = new URLSearchParams(params);
-      if (term) next.set("q", term);
-      else next.delete("q");
-      setParams(next, { replace: true });
-      void runSearch(term);
-    }, 350);
-    return () => window.clearTimeout(timer);
+    const next = new URLSearchParams(params);
+    next.set("q", term);
+    setParams(next, { replace: true });
+    void runSearch(term);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [debouncedQ, runSearch]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

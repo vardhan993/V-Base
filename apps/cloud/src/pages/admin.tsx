@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -16,6 +16,7 @@ import {
 import { api, downloadAndSave } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
+import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
 import {
   Alert,
   Badge,
@@ -235,6 +236,12 @@ export function AdminPage() {
   const [selectedTx, setSelectedTx] = useState<Record<string, unknown> | null>(null);
   const [txOpen, setTxOpen] = useState(false);
   const [auditSearch, setAuditSearch] = useState("");
+  const debouncedUserSearch = useDebouncedValue(userSearch, 300);
+  const debouncedTxSearch = useDebouncedValue(txSearch, 300);
+  const debouncedOrgSearch = useDebouncedValue(orgSearch, 200);
+  const debouncedAuditSearch = useDebouncedValue(auditSearch, 200);
+  const usersGate = useRef(createRequestGate()).current;
+  const transactionsGate = useRef(createRequestGate()).current;
   const [orgDataCollection, setOrgDataCollection] = useState("contacts");
   const [orgData, setOrgData] = useState<Array<Record<string, unknown>>>([]);
   const [orgDataNext, setOrgDataNext] = useState<string | null>(null);
@@ -287,8 +294,14 @@ export function AdminPage() {
   }, []);
 
   const loadUsers = useCallback(() => {
-    api.get<{ users: Array<Record<string, unknown>> }>(`/admin/users?q=${encodeURIComponent(userSearch)}`).then((r) => setUsers(r.users || [])).catch(() => undefined);
-  }, [userSearch]);
+    const requestId = usersGate.next();
+    api
+      .get<{ users: Array<Record<string, unknown>> }>(`/admin/users?q=${encodeURIComponent(debouncedUserSearch)}`)
+      .then((r) => {
+        if (usersGate.isCurrent(requestId)) setUsers(r.users || []);
+      })
+      .catch(() => undefined);
+  }, [debouncedUserSearch, usersGate]);
 
   const loadAnalytics = useCallback(() => {
     api.get<Record<string, unknown>>("/admin/analytics").then(setAnalytics).catch(() => undefined);
@@ -297,14 +310,19 @@ export function AdminPage() {
 
   const loadTransactions = useCallback(() => {
     const params = new URLSearchParams();
-    if (txSearch.trim()) params.set("q", txSearch.trim());
+    if (debouncedTxSearch.trim()) params.set("q", debouncedTxSearch.trim());
     if (txType) params.set("type", txType);
     if (txStatus) params.set("status", txStatus);
+    const requestId = transactionsGate.next();
     api
       .get<{ transactions: Array<Record<string, unknown>> }>(`/admin/transactions${params.toString() ? `?${params.toString()}` : ""}`)
-      .then((r) => setTransactions(r.transactions || []))
-      .catch((e) => toast(e instanceof Error ? e.message : "Could not load transactions.", "error"));
-  }, [txSearch, txType, txStatus]);
+      .then((r) => {
+        if (transactionsGate.isCurrent(requestId)) setTransactions(r.transactions || []);
+      })
+      .catch((e) => {
+        if (transactionsGate.isCurrent(requestId)) toast(e instanceof Error ? e.message : "Could not load transactions.", "error");
+      });
+  }, [debouncedTxSearch, txType, txStatus, transactionsGate]);
 
   useEffect(() => {
     if (tab === "team") { loadAdmins(); loadUsers(); }
@@ -644,9 +662,9 @@ export function AdminPage() {
   }
 
   const stats = overview?.stats;
-  const filteredOrgs = (overview?.orgs || []).filter((o) => !orgSearch || `${o.name} ${o.id} ${o.ownerEmail}`.toLowerCase().includes(orgSearch.toLowerCase()));
+  const filteredOrgs = (overview?.orgs || []).filter((o) => !debouncedOrgSearch || `${o.name} ${o.id} ${o.ownerEmail}`.toLowerCase().includes(debouncedOrgSearch.toLowerCase()));
   const filteredAuditLogs = auditLogs.filter((a) =>
-    !auditSearch.trim() || `${a.action || ""} ${a.actorEmail || ""} ${a.target || ""} ${JSON.stringify(a.meta || {})}`.toLowerCase().includes(auditSearch.trim().toLowerCase())
+    !debouncedAuditSearch.trim() || `${a.action || ""} ${a.actorEmail || ""} ${a.target || ""} ${JSON.stringify(a.meta || {})}`.toLowerCase().includes(debouncedAuditSearch.trim().toLowerCase())
   );
 
   return (

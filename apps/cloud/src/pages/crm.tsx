@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, Building2, Clock, FileText, Kanban, ListChecks, Mail, Megaphone, Package, Pencil, Plus, Search, Target, Trash2, Users } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
+import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, statusTone } from "@/components/ui";
 import type { CrmCollection, CrmRecord } from "@/lib/types";
 import {
@@ -457,30 +458,39 @@ export function CrmListPage({ collection }: { collection: CrmCollection }) {
   const [editing, setEditing] = useState<CrmRecord | null>(null);
   const canWrite = me?.role !== "viewer" && me?.role !== null;
 
+  const debouncedQ = useDebouncedValue(q, 300);
+  const gate = useRef(createRequestGate()).current;
+
   const load = useCallback(() => {
     setLoading(true);
     const qs = new URLSearchParams({ page: String(page), pageSize: "25" });
-    if (q.trim()) qs.set("q", q.trim());
+    if (debouncedQ.trim()) qs.set("q", debouncedQ.trim());
     if (filter && config.filterKey) qs.set(config.filterKey, filter);
     if (collection === "tasks" && filter === "overdue") {
       qs.delete("status");
       qs.set("overdue", "true");
     }
     if (showArchived) qs.set("archived", "true");
+    const requestId = gate.next();
     api
       .get<{ items: CrmRecord[]; total: number }>(`/crm/${collection}?${qs.toString()}`)
       .then((res) => {
+        if (!gate.isCurrent(requestId)) return;
         setItems(res.items || []);
         setTotal(res.total || 0);
         setError("");
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load records."))
-      .finally(() => setLoading(false));
-  }, [collection, page, q, filter, config.filterKey, showArchived]);
+      .catch((e) => {
+        if (!gate.isCurrent(requestId)) return;
+        setError(e instanceof Error ? e.message : "Could not load records.");
+      })
+      .finally(() => {
+        if (gate.isCurrent(requestId)) setLoading(false);
+      });
+  }, [collection, page, debouncedQ, filter, config.filterKey, showArchived, gate]);
 
   useEffect(() => {
-    const timer = window.setTimeout(load, 250);
-    return () => window.clearTimeout(timer);
+    load();
   }, [load]);
 
   const remove = async (row: CrmRecord) => {

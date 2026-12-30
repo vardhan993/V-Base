@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, downloadAndSave } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
 import {
   Alert,
   Badge,
@@ -217,6 +218,12 @@ export function AdminReferralPage() {
   const [customerSummary, setCustomerSummary] = useState<Record<string, unknown> | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerStatus, setCustomerStatus] = useState("");
+  const debouncedPartnerSearch = useDebouncedValue(partnerSearch, 300);
+  const debouncedLeadSearch = useDebouncedValue(leadSearch, 300);
+  const debouncedCustomerSearch = useDebouncedValue(customerSearch, 300);
+  const partnersGate = useRef(createRequestGate()).current;
+  const leadsGate = useRef(createRequestGate()).current;
+  const customersGate = useRef(createRequestGate()).current;
 
   const [tickets, setTickets] = useState<Array<Record<string, unknown>>>([]);
   const [ticketDetail, setTicketDetail] = useState<{ ticket: Record<string, unknown>; messages: Array<Record<string, unknown>> } | null>(null);
@@ -249,28 +256,30 @@ export function AdminReferralPage() {
   }, []);
 
   const loadPartners = useCallback(async () => {
+    const requestId = partnersGate.next();
     try {
       const params = new URLSearchParams();
-      if (partnerSearch.trim()) params.set("q", partnerSearch.trim());
+      if (debouncedPartnerSearch.trim()) params.set("q", debouncedPartnerSearch.trim());
       if (partnerStatus) params.set("status", partnerStatus);
       const res = await api.get<{ partners: PartnerRow[] }>(`/admin/partners${params.toString() ? `?${params.toString()}` : ""}`);
-      setPartners(res.partners || []);
+      if (partnersGate.isCurrent(requestId)) setPartners(res.partners || []);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not load partners.", "error");
+      if (partnersGate.isCurrent(requestId)) toast(err instanceof Error ? err.message : "Could not load partners.", "error");
     }
-  }, [partnerSearch, partnerStatus]);
+  }, [debouncedPartnerSearch, partnerStatus, partnersGate]);
 
   const loadLeads = useCallback(async () => {
+    const requestId = leadsGate.next();
     try {
       const params = new URLSearchParams();
-      if (leadSearch.trim()) params.set("q", leadSearch.trim());
+      if (debouncedLeadSearch.trim()) params.set("q", debouncedLeadSearch.trim());
       if (leadStatus) params.set("status", leadStatus);
       const res = await api.get<{ leads: LeadRow[] }>(`/admin/partner-leads${params.toString() ? `?${params.toString()}` : ""}`);
-      setLeads(res.leads || []);
+      if (leadsGate.isCurrent(requestId)) setLeads(res.leads || []);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not load leads.", "error");
+      if (leadsGate.isCurrent(requestId)) toast(err instanceof Error ? err.message : "Could not load leads.", "error");
     }
-  }, [leadSearch, leadStatus]);
+  }, [debouncedLeadSearch, leadStatus, leadsGate]);
 
   const loadCommissions = useCallback(async () => {
     try {
@@ -301,20 +310,22 @@ export function AdminReferralPage() {
   }, []);
 
   const loadCustomers = useCallback(async () => {
+    const requestId = customersGate.next();
     try {
       const params = new URLSearchParams();
-      if (customerSearch.trim()) params.set("q", customerSearch.trim());
+      if (debouncedCustomerSearch.trim()) params.set("q", debouncedCustomerSearch.trim());
       if (customerStatus) params.set("status", customerStatus);
       const [rows, summary] = await Promise.all([
         api.get<{ customers: Array<Record<string, unknown>> }>(`/admin/referrals/customers${params.toString() ? `?${params.toString()}` : ""}`),
         api.get<Record<string, unknown>>("/admin/referrals/customer-summary"),
       ]);
+      if (!customersGate.isCurrent(requestId)) return;
       setCustomerRows(rows.customers || []);
       setCustomerSummary(summary);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not load referred customers.", "error");
+      if (customersGate.isCurrent(requestId)) toast(err instanceof Error ? err.message : "Could not load referred customers.", "error");
     }
-  }, [customerSearch, customerStatus]);
+  }, [debouncedCustomerSearch, customerStatus, customersGate]);
 
   const loadTickets = useCallback(async () => {
     try {
