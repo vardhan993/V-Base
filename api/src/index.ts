@@ -27,6 +27,7 @@ import apiKeyRoutes from "./routes/api-keys";
 import mcpRoutes from "./routes/mcp";
 import integrationRoutes from "./routes/integrations";
 import { processDueWebhookDeliveries } from "./lib/webhooks";
+import { processQueuedImportJobs } from "./lib/importEngine";
 import { configureCacheFromEnv } from "./lib/cache";
 
 const app = new Hono<AppEnv>();
@@ -125,6 +126,11 @@ export default {
     ctx.waitUntil(
       processDueWebhookDeliveries(env).catch((err) => {
         console.error("webhook_retry_sweep_failed", { message: err instanceof Error ? err.message : String(err) });
+      })
+    );
+    ctx.waitUntil(
+      processQueuedImportJobs(env).catch((err) => {
+        console.error("import_queue_sweep_failed", { message: err instanceof Error ? err.message : String(err) });
       })
     );
   },

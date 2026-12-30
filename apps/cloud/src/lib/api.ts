@@ -78,6 +78,35 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body: body ?? {} }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: "PUT", body: body ?? {} }),
   del: <T>(path: string, body?: unknown) => request<T>(path, { method: "DELETE", body }),
+  upload<T>(path: string, formData: FormData, onProgress?: (percent: number) => void): Promise<T> {
+    return authHeaders().then(
+      (headers) =>
+        new Promise<T>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", `${API_BASE}${path}`);
+          Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && onProgress) onProgress(Math.round((ev.loaded / ev.total) * 100));
+          };
+          xhr.onerror = () => reject(new ApiError(0, "NETWORK", "Cannot reach the V-Base API. Check your connection and try again."));
+          xhr.onload = () => {
+            let json: unknown = null;
+            try {
+              json = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch {
+              json = null;
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(json as T);
+              return;
+            }
+            const err = (json as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
+            reject(new ApiError(xhr.status, err?.code || "ERROR", err?.message || `Upload failed (${xhr.status}).`, err?.details));
+          };
+          xhr.send(formData);
+        })
+    );
+  },
   async download(path: string): Promise<{ blob: Blob; filename: string }> {
     const res = await fetch(`${API_BASE}${path}`, { headers: await authHeaders(), cache: "no-store" });
     if (!res.ok) {

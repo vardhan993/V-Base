@@ -358,6 +358,13 @@ export function SettingsPage() {
         </TabsContent>
 
         <TabsContent value="import">
+          <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 border-indigo-200 bg-indigo-50/50 p-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Advanced Import Center</h2>
+              <p className="mt-1 text-sm text-slate-600">Use the new import centre for mapping, duplicate control, background jobs, history, retry and error reports.</p>
+            </div>
+            <Button onClick={() => navigate("/app/import")}>Open Import Center</Button>
+          </Card>
           {!canWrite ? (
             <Alert tone="warning">Read-only users cannot import records.</Alert>
           ) : (
