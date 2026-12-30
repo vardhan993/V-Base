@@ -4,6 +4,7 @@ import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { Loader2, Moon, Sun, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { useCurrency } from "@/lib/currency";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "outline";
 type ButtonSize = "sm" | "md" | "lg";
@@ -292,6 +293,24 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       {languages.map((l) => (
         <option key={l.code} value={l.code}>
           {l.native}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function CurrencySwitcher({ className }: { className?: string }) {
+  const { currency, setCurrency, currencies } = useCurrency();
+  return (
+    <select
+      aria-label="Display currency"
+      value={currency}
+      onChange={(e) => setCurrency(e.target.value as typeof currency)}
+      className={cn("rounded-xl border border-slate-200 bg-white/60 px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-indigo-500 focus:outline-none", className)}
+    >
+      {currencies.map((c) => (
+        <option key={c.code} value={c.code}>
+          {c.code}
         </option>
       ))}
     </select>

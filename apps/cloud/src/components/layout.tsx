@@ -36,7 +36,7 @@ import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { useI18n, type I18nKey } from "@/lib/i18n";
 import { cn, formatDate, planLabel, ROLE_LABELS } from "@/lib/utils";
-import { Badge, LanguageSwitcher, ThemeToggle, buttonClasses } from "./ui";
+import { Badge, CurrencySwitcher, LanguageSwitcher, ThemeToggle, buttonClasses } from "./ui";
 import { CommandPalette } from "./command-palette";
 import { toast } from "@/lib/toast";
 
@@ -403,6 +403,7 @@ export function AppLayout() {
               <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
               {unlimitedCredits ? "Unlimited credits" : `${balance.toLocaleString()} credits`}
             </NavLink>
+            <CurrencySwitcher className="hidden lg:block" />
             <LanguageSwitcher className="hidden md:block" />
             <ThemeToggle className="inline-flex" />
             <NotificationsBell />
@@ -424,8 +425,11 @@ export function AppLayout() {
                       {!me.isPlatformOwner && me.isPlatformAdmin && <Badge tone="indigo" className="mt-1">Platform admin</Badge>}
                       {!me.user.emailVerified && <Badge tone="amber" className="mt-1">Email not verified</Badge>}
                     </div>
-                    <div className="px-3 py-2 md:hidden">
+                    <div className="space-y-2 px-3 py-2 md:hidden">
                       <LanguageSwitcher className="w-full" />
+                    </div>
+                    <div className="space-y-2 px-3 py-2 lg:hidden">
+                      <CurrencySwitcher className="w-full" />
                     </div>
                     <div className="flex items-center justify-between gap-2 px-3 py-2 md:hidden">
                       <span className="text-xs font-semibold text-slate-500">Theme</span>

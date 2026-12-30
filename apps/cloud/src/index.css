@@ -119,6 +119,7 @@ html.theme-dark .bg-white\/60 {
 }
 html.theme-dark .bg-white\/90 { background-color: rgba(11, 19, 36, 0.9); }
 html.theme-dark .bg-white\/85 { background-color: rgba(11, 19, 36, 0.85); }
+html.theme-dark .bg-white\/75 { background-color: rgba(11, 19, 36, 0.78); }
 html.theme-dark .bg-white\/70 { background-color: rgba(11, 19, 36, 0.7); }
 html.theme-dark .bg-white\/60 { background-color: rgba(11, 19, 36, 0.6); }
 html.theme-dark .hover\:bg-white:hover { background-color: #101b33; }

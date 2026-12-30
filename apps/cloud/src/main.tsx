@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
 import { LanguageProvider } from "./lib/i18n";
+import { CurrencyProvider } from "./lib/currency";
 import { Toaster } from "./lib/toast";
 import { App } from "./app/App";
 import "./index.css";
@@ -19,10 +20,12 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <LanguageProvider>
-        <AuthProvider>
-          <App />
-          <Toaster />
-        </AuthProvider>
+        <CurrencyProvider>
+          <AuthProvider>
+            <App />
+            <Toaster />
+          </AuthProvider>
+        </CurrencyProvider>
       </LanguageProvider>
     </BrowserRouter>
   </StrictMode>

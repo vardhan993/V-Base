@@ -6,9 +6,12 @@ import type { PublicConfig } from "@/lib/types";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { BitsLogo } from "@/components/layout";
+import { CurrencySwitcher } from "@/components/ui";
+import { useCurrency } from "@/lib/currency";
 
 export function PricingPage() {
   const { me } = useAuth();
+  const { formatPrice, convertedPrice, currency } = useCurrency();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -21,6 +24,7 @@ export function PricingPage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link to="/"><BitsLogo /></Link>
           <div className="flex items-center gap-3 text-sm font-semibold">
+            <CurrencySwitcher />
             <Link to="/help" className="text-slate-600 hover:text-indigo-700">Help Center</Link>
             <Link to={signedIn ? "/app" : "/login"} className="rounded-lg bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">{signedIn ? "Open workspace" : "Log in"}</Link>
           </div>
@@ -43,6 +47,7 @@ export function PricingPage() {
         {error && <p className="mt-8 text-center text-sm text-red-600">{error}</p>}
         {config && (
           <>
+            <p className="mt-4 text-center text-xs text-slate-400">Display currency: {currency}. Converted prices are indicative only. The administrator confirms the final amount before credit allocation.</p>
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {config.freePlan?.enabled !== false && (
                 <div className="glass-panel flex flex-col rounded-2xl border-emerald-200/60 p-7">
@@ -50,7 +55,7 @@ export function PricingPage() {
                     <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Free plan</h2>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Free</span>
                   </div>
-                  <p className="mt-3 text-4xl font-black text-slate-900">₹0</p>
+                  <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
                   <p className="mt-1 text-xs text-slate-400">No payment details required</p>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan?.monthlyCredits ?? config.starterCredits} free credits per month</li>
@@ -69,12 +74,14 @@ export function PricingPage() {
                     <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">{p.name}</h2>
                     {p.popular && <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">Most popular</span>}
                   </div>
-                  <p className="mt-3 text-4xl font-black text-slate-900">{formatMoney(p.price, p.currency)}</p>
-                  <p className="mt-1 text-xs text-slate-400">+ applicable taxes · credit validity {p.validityDays} days</p>
+                  <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(p.price, p.currency)}</p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {convertedPrice(p.price, p.currency) ? `Indicative conversion from ${formatMoney(p.price, p.currency)} · ` : ""}+ applicable taxes · credit validity {p.validityDays} days
+                  </p>
                   <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Credits</dt><dd className="font-bold text-slate-900">{p.credits.toLocaleString()}</dd></div>
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">User seats</dt><dd className="font-bold text-slate-900">{p.seats}</dd></div>
-                    <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Extra credit</dt><dd className="font-bold text-slate-900">{formatMoney(p.extraCreditPrice, p.currency)}</dd></div>
+                    <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Extra credit</dt><dd className="font-bold text-slate-900">{formatPrice(p.extraCreditPrice, p.currency)}</dd></div>
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Exports</dt><dd className="font-bold text-slate-900">{p.exportAllowed ? "Included" : "Not included"}</dd></div>
                   </dl>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">

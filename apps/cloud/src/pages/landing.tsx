@@ -28,7 +28,8 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import type { I18nKey } from "@/lib/i18n";
 import { BitsLogo } from "@/components/layout";
-import { LanguageSwitcher, ThemeToggle } from "@/components/ui";
+import { CurrencySwitcher, LanguageSwitcher, ThemeToggle } from "@/components/ui";
+import { useCurrency } from "@/lib/currency";
 
 const MANUAL = [
   "Scattered spreadsheets and browser tabs.",
@@ -88,6 +89,7 @@ function Nav({ signedIn, companyName }: { signedIn: boolean; companyName: string
           <button onClick={() => scroll("faq")} className="hover:text-indigo-700">{t("landing.faq")}</button>
         </nav>
         <div className="flex items-center gap-2">
+          <CurrencySwitcher className="hidden sm:block" />
           <LanguageSwitcher />
           <ThemeToggle />
           {signedIn ? (
@@ -197,6 +199,7 @@ function SectionHeading({ eyebrow, title, body }: { eyebrow: string; title: stri
 
 function PlanSection({ config, signedIn }: { config: PublicConfig | null; signedIn: boolean }) {
   const { t } = useI18n();
+  const { formatPrice, convertedPrice } = useCurrency();
   if (!config) return null;
   const packages = config.packages.slice(0, 4);
   const free = config.freePlan;
@@ -215,7 +218,7 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("common.freePlan")}</h3>
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">Free</span>
             </div>
-            <p className="mt-2 text-3xl font-black text-slate-900">₹0</p>
+            <p className="mt-2 text-3xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
             <p className="mt-1 text-xs text-slate-400">No card needed · monthly credit reset</p>
             <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free?.monthlyCredits ?? config.starterCredits} free credits per month</li>
@@ -233,8 +236,10 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
           <div key={p.id} className={cn("glass-panel premium-card relative flex flex-col rounded-2xl p-6", p.popular && "border-2 border-indigo-500 shadow-2xl shadow-cyan-500/10")}>
             {p.popular && <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-blue-600 to-cyan-500 px-3 py-1 text-[11px] font-semibold text-white">Most popular</span>}
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">{p.name}</h3>
-            <p className="mt-2 text-3xl font-black text-slate-900">{formatMoney(p.price, p.currency)}</p>
-            <p className="mt-1 text-xs text-slate-400">+ applicable taxes · valid {p.validityDays} days</p>
+            <p className="mt-2 text-3xl font-black text-slate-900">{formatPrice(p.price, p.currency)}</p>
+            <p className="mt-1 text-xs text-slate-400">
+              {convertedPrice(p.price, p.currency) ? `Indicative conversion from ${formatMoney(p.price, p.currency)} · ` : ""}+ applicable taxes · valid {p.validityDays} days
+            </p>
             <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {p.credits.toLocaleString()} unlock credits</li>
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {p.seats} user seats</li>

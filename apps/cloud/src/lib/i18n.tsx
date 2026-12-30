@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-export type Lang = "en" | "hi" | "te" | "bn" | "mr" | "ta";
+export type Lang =
+  | "en" | "hi" | "te" | "bn" | "mr" | "ta" | "gu" | "kn" | "ml" | "pa" | "ur"
+  | "es" | "fr" | "de" | "pt" | "it" | "nl" | "ru" | "uk" | "pl" | "ar" | "fa"
+  | "zh" | "ja" | "ko" | "tr" | "id" | "vi" | "th";
 
 export const LANGUAGES: Array<{ code: Lang; label: string; native: string }> = [
   { code: "en", label: "English", native: "English" },
@@ -9,6 +12,29 @@ export const LANGUAGES: Array<{ code: Lang; label: string; native: string }> = [
   { code: "bn", label: "Bengali", native: "বাংলা" },
   { code: "mr", label: "Marathi", native: "मराठी" },
   { code: "ta", label: "Tamil", native: "தமிழ்" },
+  { code: "gu", label: "Gujarati", native: "ગુજરાતી" },
+  { code: "kn", label: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "ml", label: "Malayalam", native: "മലയാളം" },
+  { code: "pa", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "ur", label: "Urdu", native: "اردو" },
+  { code: "es", label: "Spanish", native: "Español" },
+  { code: "fr", label: "French", native: "Français" },
+  { code: "de", label: "German", native: "Deutsch" },
+  { code: "pt", label: "Portuguese", native: "Português" },
+  { code: "it", label: "Italian", native: "Italiano" },
+  { code: "nl", label: "Dutch", native: "Nederlands" },
+  { code: "ru", label: "Russian", native: "Русский" },
+  { code: "uk", label: "Ukrainian", native: "Українська" },
+  { code: "pl", label: "Polish", native: "Polski" },
+  { code: "ar", label: "Arabic", native: "العربية" },
+  { code: "fa", label: "Persian", native: "فارسی" },
+  { code: "zh", label: "Chinese", native: "中文" },
+  { code: "ja", label: "Japanese", native: "日本語" },
+  { code: "ko", label: "Korean", native: "한국어" },
+  { code: "tr", label: "Turkish", native: "Türkçe" },
+  { code: "id", label: "Indonesian", native: "Bahasa Indonesia" },
+  { code: "vi", label: "Vietnamese", native: "Tiếng Việt" },
+  { code: "th", label: "Thai", native: "ไทย" },
 ];
 
 // Central English source dictionary. All UI keys resolve here first.
@@ -1109,6 +1135,121 @@ const DICT: Record<Lang, Partial<Record<I18nKey, string>>> = {
     "landing.faq7Q": "V-Base கட்டண AI சேவைகளைப் பயன்படுத்துகிறதா?",
     "landing.faq7A": "இல்லை. AI-பாணி அம்சங்கள் உங்கள் சொந்த பணியிட தரவின் மீது வெளிப்படையான விதி-அடிப்படையிலான தர்க்கத்தைப் பயன்படுத்துகின்றன. விலையுயர்ந்த வெளிப்புற AI சேவைகள் கிரெடென்ஷியல்கள் மற்றும் செலவு அங்கீகாரம் வழங்கப்படும் வரை முடக்கப்பட்டிருக்கும்.",
   },
+  gu: {
+    "common.language": "ભાષા", "common.theme": "થીમ", "common.dark": "ડાર્ક", "common.light": "લાઇટ", "common.search": "શોધો…", "common.signOut": "સાઇન આઉટ",
+    "landing.startFree": "મફત શરૂ કરો", "landing.openWorkspace": "વર્કસ્પેસ ખોલો", "landing.login": "લોગિન", "landing.why": "V-Base કેમ", "landing.features": "સુવિધાઓ", "landing.pricing": "કિંમત", "landing.help": "મદદ કેન્દ્ર", "landing.faq": "પ્રશ્નો",
+    "nav.dashboard": "ડેશબોર્ડ", "nav.discover": "શોધો", "nav.crm": "CRM",
+  },
+  kn: {
+    "common.language": "ಭಾಷೆ", "common.theme": "ಥೀಮ್", "common.dark": "ಡಾರ್ಕ್", "common.light": "ಲೈಟ್", "common.search": "ಹುಡುಕಿ…", "common.signOut": "ಸೈನ್ ಔಟ್",
+    "landing.startFree": "ಉಚಿತವಾಗಿ ಪ್ರಾರಂಭಿಸಿ", "landing.openWorkspace": "ವರ್ಕ್‌ಸ್ಪೇಸ್ ತೆರೆಯಿರಿ", "landing.login": "ಲಾಗಿನ್", "landing.why": "V-Base ಏಕೆ", "landing.features": "ವೈಶಿಷ್ಟ್ಯಗಳು", "landing.pricing": "ಬೆಲೆ", "landing.help": "ಸಹಾಯ ಕೇಂದ್ರ", "landing.faq": "ಪ್ರಶ್ನೆಗಳು",
+    "nav.dashboard": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", "nav.discover": "ಅನ್ವೇಷಿಸಿ", "nav.crm": "CRM",
+  },
+  ml: {
+    "common.language": "ഭാഷ", "common.theme": "തീം", "common.dark": "ഡാർക്ക്", "common.light": "ലൈറ്റ്", "common.search": "തിരയുക…", "common.signOut": "സൈൻ ഔട്ട്",
+    "landing.startFree": "സൗജന്യമായി തുടങ്ങുക", "landing.openWorkspace": "വർക്ക്‌സ്പേസ് തുറക്കുക", "landing.login": "ലോഗിൻ", "landing.why": "എന്തുകൊണ്ട് V-Base", "landing.features": "സവിശേഷതകൾ", "landing.pricing": "വില", "landing.help": "സഹായ കേന്ദ്രം", "landing.faq": "പതിവ് ചോദ്യങ്ങൾ",
+    "nav.dashboard": "ഡാഷ്ബോർഡ്", "nav.discover": "കണ്ടെത്തുക", "nav.crm": "CRM",
+  },
+  pa: {
+    "common.language": "ਭਾਸ਼ਾ", "common.theme": "ਥੀਮ", "common.dark": "ਡਾਰਕ", "common.light": "ਲਾਈਟ", "common.search": "ਖੋਜੋ…", "common.signOut": "ਸਾਈਨ ਆਊਟ",
+    "landing.startFree": "ਮੁਫ਼ਤ ਸ਼ੁਰੂ ਕਰੋ", "landing.openWorkspace": "ਵਰਕਸਪੇਸ ਖੋਲ੍ਹੋ", "landing.login": "ਲੌਗ ਇਨ", "landing.why": "V-Base ਕਿਉਂ", "landing.features": "ਸੁਵਿਧਾਵਾਂ", "landing.pricing": "ਕੀਮਤ", "landing.help": "ਮਦਦ ਕੇਂਦਰ", "landing.faq": "ਸਵਾਲ",
+    "nav.dashboard": "ਡੈਸ਼ਬੋਰਡ", "nav.discover": "ਖੋਜੋ", "nav.crm": "CRM",
+  },
+  ur: {
+    "common.language": "زبان", "common.theme": "تھیم", "common.dark": "ڈارک", "common.light": "لائٹ", "common.search": "تلاش کریں…", "common.signOut": "سائن آؤٹ",
+    "landing.startFree": "مفت شروع کریں", "landing.openWorkspace": "ورک اسپیس کھولیں", "landing.login": "لاگ ان", "landing.why": "V-Base کیوں", "landing.features": "خصوصیات", "landing.pricing": "قیمتیں", "landing.help": "مدد مرکز", "landing.faq": "سوالات",
+    "nav.dashboard": "ڈیش بورڈ", "nav.discover": "دریافت کریں", "nav.crm": "CRM",
+  },
+  es: {
+    "common.language": "Idioma", "common.theme": "Tema", "common.dark": "Oscuro", "common.light": "Claro", "common.search": "Buscar…", "common.signOut": "Cerrar sesión",
+    "landing.startFree": "Empezar gratis", "landing.openWorkspace": "Abrir espacio de trabajo", "landing.login": "Iniciar sesión", "landing.why": "Por qué V-Base", "landing.features": "Funciones", "landing.pricing": "Precios", "landing.help": "Centro de ayuda", "landing.faq": "Preguntas frecuentes",
+    "nav.dashboard": "Panel", "nav.discover": "Descubrir", "nav.crm": "CRM",
+  },
+  fr: {
+    "common.language": "Langue", "common.theme": "Thème", "common.dark": "Sombre", "common.light": "Clair", "common.search": "Rechercher…", "common.signOut": "Se déconnecter",
+    "landing.startFree": "Commencer gratuitement", "landing.openWorkspace": "Ouvrir l’espace de travail", "landing.login": "Connexion", "landing.why": "Pourquoi V-Base", "landing.features": "Fonctionnalités", "landing.pricing": "Tarifs", "landing.help": "Centre d’aide", "landing.faq": "FAQ",
+    "nav.dashboard": "Tableau de bord", "nav.discover": "Découvrir", "nav.crm": "CRM",
+  },
+  de: {
+    "common.language": "Sprache", "common.theme": "Design", "common.dark": "Dunkel", "common.light": "Hell", "common.search": "Suchen…", "common.signOut": "Abmelden",
+    "landing.startFree": "Kostenlos starten", "landing.openWorkspace": "Arbeitsbereich öffnen", "landing.login": "Anmelden", "landing.why": "Warum V-Base", "landing.features": "Funktionen", "landing.pricing": "Preise", "landing.help": "Hilfezentrum", "landing.faq": "FAQ",
+    "nav.dashboard": "Dashboard", "nav.discover": "Entdecken", "nav.crm": "CRM",
+  },
+  pt: {
+    "common.language": "Idioma", "common.theme": "Tema", "common.dark": "Escuro", "common.light": "Claro", "common.search": "Pesquisar…", "common.signOut": "Sair",
+    "landing.startFree": "Começar grátis", "landing.openWorkspace": "Abrir espaço de trabalho", "landing.login": "Entrar", "landing.why": "Por que V-Base", "landing.features": "Recursos", "landing.pricing": "Preços", "landing.help": "Central de ajuda", "landing.faq": "Perguntas frequentes",
+    "nav.dashboard": "Painel", "nav.discover": "Descobrir", "nav.crm": "CRM",
+  },
+  it: {
+    "common.language": "Lingua", "common.theme": "Tema", "common.dark": "Scuro", "common.light": "Chiaro", "common.search": "Cerca…", "common.signOut": "Esci",
+    "landing.startFree": "Inizia gratis", "landing.openWorkspace": "Apri spazio di lavoro", "landing.login": "Accedi", "landing.why": "Perché V-Base", "landing.features": "Funzioni", "landing.pricing": "Prezzi", "landing.help": "Centro assistenza", "landing.faq": "FAQ",
+    "nav.dashboard": "Dashboard", "nav.discover": "Scopri", "nav.crm": "CRM",
+  },
+  nl: {
+    "common.language": "Taal", "common.theme": "Thema", "common.dark": "Donker", "common.light": "Licht", "common.search": "Zoeken…", "common.signOut": "Uitloggen",
+    "landing.startFree": "Gratis beginnen", "landing.openWorkspace": "Werkruimte openen", "landing.login": "Inloggen", "landing.why": "Waarom V-Base", "landing.features": "Functies", "landing.pricing": "Prijzen", "landing.help": "Helpcentrum", "landing.faq": "FAQ",
+    "nav.dashboard": "Dashboard", "nav.discover": "Ontdekken", "nav.crm": "CRM",
+  },
+  ru: {
+    "common.language": "Язык", "common.theme": "Тема", "common.dark": "Тёмная", "common.light": "Светлая", "common.search": "Поиск…", "common.signOut": "Выйти",
+    "landing.startFree": "Начать бесплатно", "landing.openWorkspace": "Открыть рабочее пространство", "landing.login": "Войти", "landing.why": "Почему V-Base", "landing.features": "Возможности", "landing.pricing": "Цены", "landing.help": "Справка", "landing.faq": "Частые вопросы",
+    "nav.dashboard": "Панель", "nav.discover": "Обзор", "nav.crm": "CRM",
+  },
+  uk: {
+    "common.language": "Мова", "common.theme": "Тема", "common.dark": "Темна", "common.light": "Світла", "common.search": "Пошук…", "common.signOut": "Вийти",
+    "landing.startFree": "Почати безкоштовно", "landing.openWorkspace": "Відкрити робочий простір", "landing.login": "Увійти", "landing.why": "Чому V-Base", "landing.features": "Можливості", "landing.pricing": "Ціни", "landing.help": "Довідка", "landing.faq": "Часті питання",
+    "nav.dashboard": "Панель", "nav.discover": "Огляд", "nav.crm": "CRM",
+  },
+  pl: {
+    "common.language": "Język", "common.theme": "Motyw", "common.dark": "Ciemny", "common.light": "Jasny", "common.search": "Szukaj…", "common.signOut": "Wyloguj",
+    "landing.startFree": "Zacznij bezpłatnie", "landing.openWorkspace": "Otwórz przestrzeń roboczą", "landing.login": "Zaloguj się", "landing.why": "Dlaczego V-Base", "landing.features": "Funkcje", "landing.pricing": "Cennik", "landing.help": "Pomoc", "landing.faq": "FAQ",
+    "nav.dashboard": "Panel", "nav.discover": "Odkrywaj", "nav.crm": "CRM",
+  },
+  ar: {
+    "common.language": "اللغة", "common.theme": "المظهر", "common.dark": "داكن", "common.light": "فاتح", "common.search": "بحث…", "common.signOut": "تسجيل الخروج",
+    "landing.startFree": "ابدأ مجاناً", "landing.openWorkspace": "افتح مساحة العمل", "landing.login": "تسجيل الدخول", "landing.why": "لماذا V-Base", "landing.features": "الميزات", "landing.pricing": "الأسعار", "landing.help": "مركز المساعدة", "landing.faq": "الأسئلة الشائعة",
+    "nav.dashboard": "لوحة التحكم", "nav.discover": "اكتشف", "nav.crm": "CRM",
+  },
+  fa: {
+    "common.language": "زبان", "common.theme": "پوسته", "common.dark": "تیره", "common.light": "روشن", "common.search": "جستجو…", "common.signOut": "خروج",
+    "landing.startFree": "شروع رایگان", "landing.openWorkspace": "باز کردن فضای کاری", "landing.login": "ورود", "landing.why": "چرا V-Base", "landing.features": "ویژگی‌ها", "landing.pricing": "قیمت‌ها", "landing.help": "مرکز راهنما", "landing.faq": "پرسش‌های متداول",
+    "nav.dashboard": "داشبورد", "nav.discover": "کشف", "nav.crm": "CRM",
+  },
+  zh: {
+    "common.language": "语言", "common.theme": "主题", "common.dark": "深色", "common.light": "浅色", "common.search": "搜索…", "common.signOut": "退出登录",
+    "landing.startFree": "免费开始", "landing.openWorkspace": "打开工作区", "landing.login": "登录", "landing.why": "为什么选择 V-Base", "landing.features": "功能", "landing.pricing": "价格", "landing.help": "帮助中心", "landing.faq": "常见问题",
+    "nav.dashboard": "仪表盘", "nav.discover": "发现", "nav.crm": "CRM",
+  },
+  ja: {
+    "common.language": "言語", "common.theme": "テーマ", "common.dark": "ダーク", "common.light": "ライト", "common.search": "検索…", "common.signOut": "ログアウト",
+    "landing.startFree": "無料で始める", "landing.openWorkspace": "ワークスペースを開く", "landing.login": "ログイン", "landing.why": "V-Baseを選ぶ理由", "landing.features": "機能", "landing.pricing": "料金", "landing.help": "ヘルプ", "landing.faq": "よくある質問",
+    "nav.dashboard": "ダッシュボード", "nav.discover": "探索", "nav.crm": "CRM",
+  },
+  ko: {
+    "common.language": "언어", "common.theme": "테마", "common.dark": "다크", "common.light": "라이트", "common.search": "검색…", "common.signOut": "로그아웃",
+    "landing.startFree": "무료로 시작", "landing.openWorkspace": "워크스페이스 열기", "landing.login": "로그인", "landing.why": "V-Base를 선택하는 이유", "landing.features": "기능", "landing.pricing": "가격", "landing.help": "도움말", "landing.faq": "자주 묻는 질문",
+    "nav.dashboard": "대시보드", "nav.discover": "탐색", "nav.crm": "CRM",
+  },
+  tr: {
+    "common.language": "Dil", "common.theme": "Tema", "common.dark": "Koyu", "common.light": "Açık", "common.search": "Ara…", "common.signOut": "Çıkış yap",
+    "landing.startFree": "Ücretsiz başla", "landing.openWorkspace": "Çalışma alanını aç", "landing.login": "Giriş yap", "landing.why": "Neden V-Base", "landing.features": "Özellikler", "landing.pricing": "Fiyatlar", "landing.help": "Yardım", "landing.faq": "SSS",
+    "nav.dashboard": "Kontrol paneli", "nav.discover": "Keşfet", "nav.crm": "CRM",
+  },
+  id: {
+    "common.language": "Bahasa", "common.theme": "Tema", "common.dark": "Gelap", "common.light": "Terang", "common.search": "Cari…", "common.signOut": "Keluar",
+    "landing.startFree": "Mulai gratis", "landing.openWorkspace": "Buka ruang kerja", "landing.login": "Masuk", "landing.why": "Mengapa V-Base", "landing.features": "Fitur", "landing.pricing": "Harga", "landing.help": "Pusat bantuan", "landing.faq": "FAQ",
+    "nav.dashboard": "Dasbor", "nav.discover": "Jelajahi", "nav.crm": "CRM",
+  },
+  vi: {
+    "common.language": "Ngôn ngữ", "common.theme": "Giao diện", "common.dark": "Tối", "common.light": "Sáng", "common.search": "Tìm kiếm…", "common.signOut": "Đăng xuất",
+    "landing.startFree": "Bắt đầu miễn phí", "landing.openWorkspace": "Mở không gian làm việc", "landing.login": "Đăng nhập", "landing.why": "Vì sao V-Base", "landing.features": "Tính năng", "landing.pricing": "Bảng giá", "landing.help": "Trợ giúp", "landing.faq": "Câu hỏi thường gặp",
+    "nav.dashboard": "Bảng điều khiển", "nav.discover": "Khám phá", "nav.crm": "CRM",
+  },
+  th: {
+    "common.language": "ภาษา", "common.theme": "ธีม", "common.dark": "มืด", "common.light": "สว่าง", "common.search": "ค้นหา…", "common.signOut": "ออกจากระบบ",
+    "landing.startFree": "เริ่มฟรี", "landing.openWorkspace": "เปิดพื้นที่ทำงาน", "landing.login": "เข้าสู่ระบบ", "landing.why": "ทำไมต้อง V-Base", "landing.features": "ฟีเจอร์", "landing.pricing": "ราคา", "landing.help": "ศูนย์ช่วยเหลือ", "landing.faq": "คำถามที่พบบ่อย",
+    "nav.dashboard": "แดชบอร์ด", "nav.discover": "ค้นพบ", "nav.crm": "CRM",
+  },
 };
 
 interface I18nContextValue {
@@ -1137,6 +1278,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.documentElement.dir = ["ar", "fa", "ur"].includes(lang) ? "rtl" : "ltr";
     try {
       localStorage.setItem(STORAGE_KEY, lang);
     } catch {

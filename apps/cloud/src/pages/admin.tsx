@@ -17,6 +17,7 @@ import { api, downloadAndSave } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
+import { CURRENCIES } from "@/lib/currency";
 import {
   Alert,
   Badge,
@@ -1468,7 +1469,12 @@ export function AdminPage() {
           <Field label="Package ID" required hint="Lowercase letters, numbers and dashes."><Input value={pkgForm.id} disabled={Boolean(config?.packages.some((p) => p.id === pkgForm.id))} onChange={(e) => setPkgForm({ ...pkgForm, id: e.target.value })} placeholder="growth-plus" /></Field>
           <Field label="Name" required><Input value={pkgForm.name} onChange={(e) => setPkgForm({ ...pkgForm, name: e.target.value })} placeholder="Growth Plus" /></Field>
           <Field label="Price" required><Input type="number" min={0} value={pkgForm.price} onChange={(e) => setPkgForm({ ...pkgForm, price: e.target.value })} /></Field>
-          <Field label="Currency"><Input value={pkgForm.currency} onChange={(e) => setPkgForm({ ...pkgForm, currency: e.target.value })} /></Field>
+          <Field label="Currency">
+            <Select value={pkgForm.currency} onChange={(e) => setPkgForm({ ...pkgForm, currency: e.target.value })}>
+              {!CURRENCIES.some((c) => c.code === pkgForm.currency) && <option value={pkgForm.currency}>{pkgForm.currency}</option>}
+              {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code} — {c.label}</option>)}
+            </Select>
+          </Field>
           <Field label="Credits" required><Input type="number" min={0} value={pkgForm.credits} onChange={(e) => setPkgForm({ ...pkgForm, credits: e.target.value })} /></Field>
           <Field label="Validity (days)"><Input type="number" min={1} value={pkgForm.validityDays} onChange={(e) => setPkgForm({ ...pkgForm, validityDays: e.target.value })} /></Field>
           <Field label="User seats"><Input type="number" min={1} value={pkgForm.seats} onChange={(e) => setPkgForm({ ...pkgForm, seats: e.target.value })} /></Field>
