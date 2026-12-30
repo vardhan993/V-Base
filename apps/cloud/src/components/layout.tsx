@@ -92,7 +92,7 @@ function BitsLogo() {
         <span className="text-base font-black tracking-tight text-slate-900">
           V-Base<span className="ai-gradient-text">.</span>
         </span>
-        <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">Discover. Unlock. Convert.</span>
+        <span className="hidden text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400 sm:block">Discover. Unlock. Convert.</span>
       </div>
     </div>
   );

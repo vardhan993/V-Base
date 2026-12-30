@@ -272,7 +272,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     <button
       type="button"
       onClick={toggle}
-      className={cn("rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:border-indigo-400 hover:text-indigo-600", className)}
+      className={cn("inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:border-indigo-400 hover:text-indigo-600", className)}
       aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
       title={theme === "dark" ? "Light theme" : "Dark theme"}
     >
@@ -288,7 +288,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       aria-label={t("common.language")}
       value={lang}
       onChange={(e) => setLang(e.target.value as typeof lang)}
-      className={cn("rounded-xl border border-slate-200 bg-white/60 px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-indigo-500 focus:outline-none", className)}
+      className={cn("h-9 rounded-xl border border-slate-200 bg-white/60 px-2 text-xs font-semibold text-slate-600 focus:border-indigo-500 focus:outline-none", className)}
     >
       {languages.map((l) => (
         <option key={l.code} value={l.code}>
@@ -306,7 +306,7 @@ export function CurrencySwitcher({ className }: { className?: string }) {
       aria-label="Display currency"
       value={currency}
       onChange={(e) => setCurrency(e.target.value as typeof currency)}
-      className={cn("rounded-xl border border-slate-200 bg-white/60 px-2 py-1.5 text-xs font-semibold text-slate-600 focus:border-indigo-500 focus:outline-none", className)}
+      className={cn("h-9 rounded-xl border border-slate-200 bg-white/60 px-2 text-xs font-semibold text-slate-600 focus:border-indigo-500 focus:outline-none", className)}
     >
       {currencies.map((c) => (
         <option key={c.code} value={c.code}>

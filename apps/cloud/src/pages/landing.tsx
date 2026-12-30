@@ -74,40 +74,48 @@ const FAQS: Array<{ qKey: I18nKey; aKey: I18nKey }> = [
 function Nav({ signedIn, companyName }: { signedIn: boolean; companyName: string }) {
   const { t } = useI18n();
   const scroll = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  const navItems = (
+    <>
+      <button type="button" onClick={() => scroll("why")} className="cursor-pointer whitespace-nowrap hover:text-indigo-700">{t("landing.why")}</button>
+      <button type="button" onClick={() => scroll("how")} className="cursor-pointer whitespace-nowrap hover:text-indigo-700">{t("landing.how")}</button>
+      <button type="button" onClick={() => scroll("features")} className="cursor-pointer whitespace-nowrap hover:text-indigo-700">{t("landing.features")}</button>
+      <Link to="/pricing" className="whitespace-nowrap hover:text-indigo-700">{t("landing.pricing")}</Link>
+      <Link to="/help" className="whitespace-nowrap hover:text-indigo-700">{t("landing.help")}</Link>
+      <button type="button" onClick={() => scroll("faq")} className="cursor-pointer whitespace-nowrap hover:text-indigo-700">{t("landing.faq")}</button>
+    </>
+  );
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/75 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link to="/" className="flex items-center gap-2.5" aria-label={`${companyName} home`}>
+    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl">
+      <div className="mx-auto grid h-16 max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 sm:px-6 xl:grid-cols-[1fr_auto_1fr]">
+        <Link to="/" className="flex min-w-0 items-center gap-2.5 justify-self-start" aria-label={`${companyName} home`}>
           <BitsLogo />
         </Link>
-        <nav className="hidden items-center gap-6 text-sm font-medium text-slate-500 lg:flex">
-          <button onClick={() => scroll("why")} className="hover:text-indigo-700">{t("landing.why")}</button>
-          <button onClick={() => scroll("how")} className="hover:text-indigo-700">{t("landing.how")}</button>
-          <button onClick={() => scroll("features")} className="hover:text-indigo-700">{t("landing.features")}</button>
-          <Link to="/pricing" className="hover:text-indigo-700">{t("landing.pricing")}</Link>
-          <Link to="/help" className="hover:text-indigo-700">{t("landing.help")}</Link>
-          <button onClick={() => scroll("faq")} className="hover:text-indigo-700">{t("landing.faq")}</button>
+        <nav className="hidden items-center justify-center gap-5 text-sm font-medium text-slate-600 xl:flex">
+          {navItems}
         </nav>
-        <div className="flex items-center gap-2">
-          <CurrencySwitcher className="hidden sm:block" />
-          <LanguageSwitcher />
+        <div className="flex min-w-0 items-center justify-end gap-1.5 justify-self-end sm:gap-2">
+          <CurrencySwitcher className="hidden md:block" />
+          <LanguageSwitcher className="hidden md:block" />
           <ThemeToggle />
           {signedIn ? (
-            <Link to="/app" className="rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110">
+            <Link to="/app" className="inline-flex h-9 items-center whitespace-nowrap rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110">
               {t("landing.openWorkspace")}
             </Link>
           ) : (
             <>
-              <Link to="/login" className="hidden rounded-xl px-3 py-2 text-sm font-medium text-slate-500 hover:text-slate-900 sm:block">
+              <Link to="/login" className="hidden h-9 items-center rounded-xl px-3 text-sm font-medium text-slate-500 hover:text-slate-900 sm:inline-flex">
                 {t("landing.login")}
               </Link>
-              <Link to="/signup" className="rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110">
+              <Link to="/signup" className="inline-flex h-9 items-center whitespace-nowrap rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110">
                 {t("landing.startFree")}
               </Link>
             </>
           )}
         </div>
       </div>
+      <nav className="flex items-center gap-5 overflow-x-auto border-t border-slate-200/60 px-4 py-2.5 text-xs font-medium text-slate-600 xl:hidden">
+        {navItems}
+      </nav>
     </header>
   );
 }
