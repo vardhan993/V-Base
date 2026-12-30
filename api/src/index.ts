@@ -27,6 +27,7 @@ import apiKeyRoutes from "./routes/api-keys";
 import mcpRoutes from "./routes/mcp";
 import integrationRoutes from "./routes/integrations";
 import { processDueWebhookDeliveries } from "./lib/webhooks";
+import { configureCacheFromEnv } from "./lib/cache";
 
 const app = new Hono<AppEnv>();
 
@@ -43,6 +44,7 @@ function allowedOrigins(env: AppEnv["Bindings"]): string[] {
 }
 
 app.use("*", async (c, next) => {
+  configureCacheFromEnv(c.env);
   await next();
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");

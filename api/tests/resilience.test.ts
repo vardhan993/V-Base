@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { MemoryCacheDriver, cacheKey, cacheAside, invalidateOrgCache } from "../src/lib/cache";
+import { MemoryCacheDriver, RedisRestCacheDriver, cacheKey, cacheAside, invalidateOrgCache, configureCacheFromEnv, setCacheDriver, defaultCache, getCacheDriver } from "../src/lib/cache";
 import { CircuitBreaker } from "../src/lib/circuitBreaker";
 import { paginateByField, encodeCursor, decodeCursor, parsePageParams } from "../src/lib/pagination";
 import { withTimeout, retryWithBackoff } from "../src/lib/timeout";
@@ -94,5 +94,45 @@ describe("timeouts and retries", () => {
     });
     expect(await retryWithBackoff(fn, { attempts: 3, baseMs: 1 })).toBe("ok");
     expect(attempts).toBe(3);
+  });
+});
+
+describe("Redis-compatible cache driver", () => {
+  it("uses Redis REST commands and falls back to memory on failure", async () => {
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: any, init?: any) => {
+      const url = String(input);
+      calls.push(url);
+      expect(init?.headers?.Authorization).toBe("Bearer secret-token");
+      if (decodeURIComponent(url).includes("/get/vbase:bad")) throw new Error("redis down");
+      if (url.includes("/get/")) return new Response(JSON.stringify({ result: JSON.stringify("value") }), { status: 200 });
+      if (url.includes("/set/")) return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
+      if (url.includes("/keys/")) return new Response(JSON.stringify({ result: ["vbase:k1", "vbase:k2"] }), { status: 200 });
+      if (url.includes("/del/")) return new Response(JSON.stringify({ result: 1 }), { status: 200 });
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const fallback = new MemoryCacheDriver();
+    const driver = new RedisRestCacheDriver({ restUrl: "https://redis.example", token: "secret-token", fallback });
+
+    expect(await driver.get("k1")).toBe("value");
+    await driver.set("k1", { a: 1 }, 5000);
+    await driver.clear("k");
+    expect(calls.some((u) => u.includes("redis.example/set/vbase%3Ak1?EX=5"))).toBe(true);
+    expect(calls.some((u) => u.includes("redis.example/keys/vbase%3Ak*"))).toBe(true);
+
+    await fallback.set("bad", "cached", 1000);
+    expect(await driver.get("bad")).toBe("cached");
+    vi.unstubAllGlobals();
+  });
+
+  it("selects Redis only when URL and token are configured", () => {
+    setCacheDriver(defaultCache);
+    const memory = configureCacheFromEnv({});
+    expect(memory).toBe(defaultCache);
+    const redis = configureCacheFromEnv({ REDIS_REST_URL: "https://redis.example", REDIS_REST_TOKEN: "token" });
+    expect(redis).toBeInstanceOf(RedisRestCacheDriver);
+    expect(getCacheDriver()).toBe(redis);
+    setCacheDriver(defaultCache);
   });
 });
