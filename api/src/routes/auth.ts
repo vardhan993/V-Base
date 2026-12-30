@@ -89,6 +89,7 @@ app.get("/me", async (c) => {
       announcements: config.announcements.filter((a) => a.active),
       supportEmail: config.supportEmail,
       bulkUnlockMax: config.bulkUnlockMax,
+      festivalTheme: config.festivalTheme,
     },
   });
 });

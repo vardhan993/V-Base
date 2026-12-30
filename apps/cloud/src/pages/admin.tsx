@@ -18,6 +18,7 @@ import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import { createRequestGate, useDebouncedValue } from "@/lib/useDebouncedValue";
 import { CURRENCIES } from "@/lib/currency";
+import { FESTIVAL_THEMES, applyFestivalTheme } from "@/lib/festivalThemes";
 import {
   Alert,
   Badge,
@@ -489,9 +490,11 @@ export function AdminPage() {
         announcements: config.announcements,
         legal: config.legal,
         packages: config.packages,
+        festivalTheme: config.festivalTheme || { themeId: "default", bannerText: "" },
       };
       const res = await api.put<{ config: AdminConfig }>("/admin/config", payload);
       setConfig(res.config);
+      applyFestivalTheme(res.config.festivalTheme?.themeId, res.config.festivalTheme?.bannerText);
       toast("Configuration saved.", "success");
       loadOverview();
     } catch (err) {
@@ -1130,6 +1133,42 @@ export function AdminPage() {
                       ))}
                       <Button size="sm" variant="outline" onClick={() => setConfig({ ...config, announcements: [...config.announcements, { id: `ann-${Date.now()}`, title: "New announcement", body: "Write your message here.", level: "info", active: true, createdAt: new Date().toISOString() }] })}>Add announcement</Button>
                     </div>
+                  </div>
+                </div>
+                <div className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Festival and major-day theme</p>
+                  <p className="mt-1 text-xs text-slate-500">Pick a theme to change the app accent, background glow, and top banner for all users. Choose “Default” to return to the normal theme.</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field label="Active theme">
+                      <Select
+                        value={config.festivalTheme?.themeId || "default"}
+                        onChange={(e) => {
+                          const next = { ...(config.festivalTheme || { themeId: "default", bannerText: "" }), themeId: e.target.value };
+                          setConfig({ ...config, festivalTheme: next });
+                          applyFestivalTheme(next.themeId, next.bannerText);
+                        }}
+                      >
+                        {FESTIVAL_THEMES.map((theme) => (
+                          <option key={theme.id} value={theme.id}>
+                            {theme.emoji ? `${theme.emoji} ` : ""}{theme.name}{theme.date ? ` — ${theme.date}` : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Banner text (optional)">
+                      <Input
+                        value={config.festivalTheme?.bannerText || ""}
+                        onChange={(e) => {
+                          const next = { ...(config.festivalTheme || { themeId: "default", bannerText: "" }), bannerText: e.target.value };
+                          setConfig({ ...config, festivalTheme: next });
+                        }}
+                        placeholder="Example: Happy Diwali from V-Base"
+                      />
+                    </Field>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
+                    <span>Current: <strong className="text-slate-700">{FESTIVAL_THEMES.find((t) => t.id === (config.festivalTheme?.themeId || "default"))?.name || "Default"}</strong></span>
+                    <span>· {FESTIVAL_THEMES.length - 1} festival and major-day themes available</span>
                   </div>
                 </div>
                 <div className="mt-5">

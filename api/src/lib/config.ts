@@ -257,6 +257,16 @@ export function enrichPriceFor(config: PlatformConfig, field: EnrichField): numb
   return Math.max(0, Math.round(config.enrichment.fieldPrices[field] ?? DEFAULT_ENRICH_PRICES[field]));
 }
 
+export interface FestivalThemeConfig {
+  themeId: string;
+  bannerText: string;
+}
+
+export const DEFAULT_FESTIVAL_THEME: FestivalThemeConfig = {
+  themeId: "default",
+  bannerText: "",
+};
+
 export interface PlatformConfig {
   companyName: string;
   supportEmail: string;
@@ -281,6 +291,7 @@ export interface PlatformConfig {
   paymentMode: "manual";
   supportNote: string;
   referral: ReferralConfig;
+  festivalTheme: FestivalThemeConfig;
   updatedAt: string;
 }
 
@@ -416,6 +427,7 @@ export const DEFAULT_CONFIG: PlatformConfig = {
   paymentMode: "manual",
   supportNote: "",
   referral: DEFAULT_REFERRAL_CONFIG,
+  festivalTheme: { ...DEFAULT_FESTIVAL_THEME },
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -435,6 +447,10 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
     freePlan: mergeFreePlan(data.freePlan),
     enrichment: mergeEnrichmentConfig(data.enrichment),
     referral: mergeReferralConfig(data.referral),
+    festivalTheme: {
+      ...DEFAULT_FESTIVAL_THEME,
+      ...(data.festivalTheme && typeof data.festivalTheme === "object" ? data.festivalTheme : {}),
+    },
   };
 }
 
@@ -462,6 +478,7 @@ export function publicConfig(config: PlatformConfig) {
     maintenance: config.maintenance,
     legal: config.legal,
     paymentMode: config.paymentMode,
+    festivalTheme: config.festivalTheme,
     referral: {
       enabled: config.referral.enabled,
       defaultCommissionBps: config.referral.defaultCommissionBps,

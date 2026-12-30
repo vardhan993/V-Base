@@ -4,6 +4,8 @@ import { Alert, PageLoader } from "@/components/ui";
 import { AppLayout } from "@/components/layout";
 import { useAuth } from "@/lib/auth";
 import { firebaseConfigured } from "@/lib/firebase";
+import { api } from "@/lib/api";
+import { applyFestivalTheme } from "@/lib/festivalThemes";
 
 const LandingPage = lazy(() => import("@/pages/landing").then((m) => ({ default: m.LandingPage })));
 const PricingPage = lazy(() => import("@/pages/pricing").then((m) => ({ default: m.PricingPage })));
@@ -90,9 +92,26 @@ function ScrollToTop() {
   return null;
 }
 
+function FestivalThemeSync() {
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ config: { festivalTheme?: { themeId?: string; bannerText?: string } } }>("/public/config")
+      .then((r) => {
+        if (!cancelled) applyFestivalTheme(r.config.festivalTheme?.themeId, r.config.festivalTheme?.bannerText);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return null;
+}
+
 export function App() {
   return (
     <Suspense fallback={<PageLoader />}>
+      <FestivalThemeSync />
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<LandingPage />} />

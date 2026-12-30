@@ -73,6 +73,11 @@ export interface EnrichmentConfig {
   verificationPolicy: EnrichVerificationPolicy;
 }
 
+export interface FestivalThemeConfig {
+  themeId: string;
+  bannerText: string;
+}
+
 export interface PublicConfig {
   companyName: string;
   supportEmail: string;
@@ -90,6 +95,7 @@ export interface PublicConfig {
   legal: Record<string, LegalDoc>;
   paymentMode: string;
   referral?: ReferralConfig;
+  festivalTheme?: FestivalThemeConfig;
 }
 
 export interface Wallet {
@@ -151,6 +157,7 @@ export interface MeResponse {
     announcements: Array<{ id: string; title: string; body: string; level: string; active: boolean }>;
     supportEmail: string;
     bulkUnlockMax: number;
+    festivalTheme?: FestivalThemeConfig;
   };
 }
 

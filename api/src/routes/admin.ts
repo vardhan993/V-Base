@@ -761,6 +761,12 @@ const ConfigSchema = z.object({
     .max(20)
     .optional(),
   maintenance: z.object({ enabled: z.boolean(), message: z.string().max(500) }).optional(),
+  festivalTheme: z
+    .object({
+      themeId: z.string().trim().max(80).optional(),
+      bannerText: z.string().trim().max(200).optional(),
+    })
+    .optional(),
   legal: z.record(z.string(), z.object({ title: z.string().max(120), body: z.string().max(20000), updatedAt: z.string().optional() })).optional(),
   packages: z.array(PackageSchema).max(30).optional(),
   paymentMode: z.literal("manual").optional(),
@@ -833,6 +839,10 @@ app.put("/admin/config", async (c) => {
     })),
     packages: body.packages ? body.packages : current.packages,
     referral: mergeReferralConfig(body.referral ? { ...current.referral, ...body.referral } : current.referral),
+    festivalTheme: {
+      ...current.festivalTheme,
+      ...(body.festivalTheme || {}),
+    },
     paymentMode: "manual",
     updatedAt: nowIso(),
   };
