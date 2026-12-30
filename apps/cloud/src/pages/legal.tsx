@@ -28,7 +28,7 @@ export function LegalPage() {
           <article>
             <p className="text-xs font-bold uppercase tracking-widest text-indigo-600">Legal</p>
             <h1 className="mt-2 text-3xl font-black text-slate-900">{legal.title}</h1>
-            <p className="mt-2 text-xs text-slate-400">Last updated: {legal.updatedAt || "—"}. Template text — have it reviewed for your jurisdiction before launch.</p>
+            <p className="mt-2 text-xs text-slate-400">Last updated: {legal.updatedAt || "—"}. For questions, contact support through the application.</p>
             <div className="mt-8 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{legal.body}</div>
           </article>
         )}
