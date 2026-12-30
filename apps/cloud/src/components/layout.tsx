@@ -83,13 +83,13 @@ const WORKSPACE_NAV: NavItem[] = [
 
 function BitsLogo() {
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex shrink-0 items-center gap-2.5">
       <span className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-blue-500 via-sky-400 to-violet-500 text-sm font-black text-white shadow-[0_0_24px_-4px_rgba(56,189,248,0.8)]">
         V
         <span className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/25 to-transparent" aria-hidden />
       </span>
       <div className="leading-none">
-        <span className="text-base font-black tracking-tight text-slate-900">
+        <span className="whitespace-nowrap text-base font-black tracking-tight text-slate-900">
           V-Base<span className="ai-gradient-text">.</span>
         </span>
         <span className="hidden text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400 sm:block">Discover. Unlock. Convert.</span>

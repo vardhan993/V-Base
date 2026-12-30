@@ -30,6 +30,24 @@ export function formatMoney(amount: number, currency = "INR"): string {
   }
 }
 
+export function creditLabel(count: number): string {
+  return `${count} credit${Number(count) === 1 ? "" : "s"}`;
+}
+
+// Removes plan features that repeat details already shown as separate rows
+// (exports, bulk unlock, support level) so a plan card never lists them twice.
+export function planExtraFeatures(p: { features: string[]; supportLevel?: string }): string[] {
+  const support = String(p.supportLevel || "").trim().toLowerCase();
+  return (p.features || []).filter((f) => {
+    const s = String(f).trim().toLowerCase();
+    if (!s) return false;
+    if (s === "bulk unlock") return false;
+    if (/\bexports?\b/.test(s)) return false;
+    if (support && /support$/.test(s)) return false;
+    return true;
+  });
+}
+
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Owner",
   admin: "Administrator",

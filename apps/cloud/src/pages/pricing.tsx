@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Check, Phone, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import type { PublicConfig } from "@/lib/types";
-import { formatMoney, cn } from "@/lib/utils";
+import { formatMoney, cn, creditLabel, planExtraFeatures } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { BitsLogo } from "@/components/layout";
 import { CurrencySwitcher } from "@/components/ui";
@@ -23,10 +23,10 @@ export function PricingPage() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link to="/"><BitsLogo /></Link>
-          <div className="flex items-center gap-3 text-sm font-semibold">
-            <CurrencySwitcher />
-            <Link to="/help" className="text-slate-600 hover:text-indigo-700">Help Center</Link>
-            <Link to={signedIn ? "/app" : "/login"} className="rounded-lg bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">{signedIn ? "Open workspace" : "Log in"}</Link>
+          <div className="flex items-center gap-2 text-sm font-semibold sm:gap-3">
+            <CurrencySwitcher className="hidden sm:block" />
+            <Link to="/help" className="hidden whitespace-nowrap text-slate-600 hover:text-indigo-700 sm:inline">Help Center</Link>
+            <Link to={signedIn ? "/app" : "/login"} className="whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-2 text-white hover:bg-indigo-700 sm:px-4">{signedIn ? "Open workspace" : "Log in"}</Link>
           </div>
         </div>
       </header>
@@ -55,10 +55,10 @@ export function PricingPage() {
                     <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Free plan</h2>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Free</span>
                   </div>
-                <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
-                  <p className="mt-1 text-xs text-slate-400">No payment details required · free credits reset each month</p>
+                  <p className="mt-3 text-4xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
+                  <p className="mt-1 text-xs text-slate-400">No payment details required</p>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.monthlyCredits} free credits per month, reset each month</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.monthlyCredits} free credits every month, reset each month</li>
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.seats} user seats</li>
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.searchLimitPerDay} searches and {config.freePlan.unlockLimitPerDay} unlocks per day</li>
                     <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {config.freePlan.savedLeads} saved leads</li>
@@ -86,11 +86,9 @@ export function PricingPage() {
                     <div className="rounded-lg bg-slate-50 p-3"><dt className="text-[11px] uppercase text-slate-400">Exports</dt><dd className="font-bold text-slate-900">{p.exportAllowed ? "Included" : "Not included"}</dd></div>
                   </dl>
                   <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {p.credits.toLocaleString()} unlock credits (per-field prices apply)</li>
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Extra credits available at {formatMoney(p.extraCreditPrice, p.currency)} each</li>
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Bulk unlock: {p.bulkUnlockAllowed ? "included" : "not included"}</li>
                     <li className="flex gap-2"><Phone className="h-4 w-4 text-emerald-500" /> {p.supportLevel}</li>
-                    {p.features.map((f) => (
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Bulk unlock: {p.bulkUnlockAllowed ? "included" : "not included"}</li>
+                    {planExtraFeatures(p).map((f) => (
                       <li key={f} className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> {f}</li>
                     ))}
                   </ul>
@@ -117,6 +115,16 @@ export function PricingPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {config.freePlan && config.freePlan.enabled !== false && (
+                        <tr>
+                          <td className="py-2 pr-3 font-semibold">Free</td>
+                          <td className="py-2 pr-3">{config.freePlan.monthlyCredits.toLocaleString()}/mo</td>
+                          <td className="py-2 pr-3">{config.freePlan.seats}</td>
+                          <td className="py-2 pr-3">No</td>
+                          <td className="py-2 pr-3">No</td>
+                          <td className="py-2">—</td>
+                        </tr>
+                      )}
                       {config.packages.map((p) => (
                         <tr key={p.id}>
                           <td className="py-2 pr-3 font-semibold">{p.name}</td>
@@ -141,7 +149,7 @@ export function PricingPage() {
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Every credit change appears in your immutable ledger.</li>
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Credits are never added from a browser success message.</li>
                   {config.fieldPrices && (
-                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Contact fields are priced separately: name {config.fieldPrices.fullName}, email {config.fieldPrices.email}, phone {config.fieldPrices.phone}, LinkedIn {config.fieldPrices.linkedin} credits.</li>
+                    <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Contact fields are priced separately: name {creditLabel(config.fieldPrices.fullName)}, email {creditLabel(config.fieldPrices.email)}, phone {creditLabel(config.fieldPrices.phone)}, LinkedIn {creditLabel(config.fieldPrices.linkedin)}.</li>
                   )}
                   <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-500" /> Each field unlock is one atomic transaction and is never charged twice to the same workspace.</li>
                 </ul>

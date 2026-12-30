@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { PublicConfig } from "@/lib/types";
-import { formatMoney, cn } from "@/lib/utils";
+import { formatMoney, cn, creditLabel } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import type { I18nKey } from "@/lib/i18n";
@@ -209,7 +209,7 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
   const { t } = useI18n();
   const { formatPrice, convertedPrice } = useCurrency();
   if (!config) return null;
-  const packages = config.packages.slice(0, 4);
+  const packages = config.packages.slice(0, 3);
   const free = config.freePlan;
   const fp = config.fieldPrices || { fullName: 0, email: 0, phone: 0, linkedin: 0 };
   return (
@@ -227,13 +227,12 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">Free</span>
             </div>
             <p className="mt-2 text-3xl font-black text-slate-900">{formatPrice(0, "INR")}</p>
-            <p className="mt-1 text-xs text-slate-400">No card needed · monthly credit reset</p>
+            <p className="mt-1 text-xs text-slate-400">No card needed</p>
             <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-600">
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.monthlyCredits} free credits every month</li>
+              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.monthlyCredits} free credits every month, reset each month</li>
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.searchLimitPerDay} searches and {free.unlockLimitPerDay} unlocks per day</li>
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.seats} team seats</li>
               <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> {free.savedLeads} saved leads and basic CRM</li>
-              <li className="flex gap-2"><Check className="h-4 w-4 shrink-0 text-emerald-500" /> Free credits reset monthly</li>
             </ul>
             <Link to={signedIn ? "/app/credits" : "/signup"} className="mt-6 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-center text-sm font-semibold text-white shadow-lg shadow-cyan-500/20">
               {signedIn ? t("landing.openWorkspace") : t("landing.startFree")}
@@ -262,10 +261,10 @@ function PlanSection({ config, signedIn }: { config: PublicConfig | null; signed
         ))}
       </div>
       <div className="mx-auto mt-8 flex max-w-3xl flex-wrap items-center justify-center gap-x-5 gap-y-2 text-center text-xs text-slate-500">
-        <span className="inline-flex items-center gap-1.5"><UserCheck className="h-3.5 w-3.5 text-indigo-500" /> Contact name: {fp.fullName} credits</span>
-        <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-500" /> Email: {fp.email} credits</span>
-        <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-indigo-500" /> Phone: {fp.phone} credits</span>
-        <span className="inline-flex items-center gap-1.5"><Lock className="h-3.5 w-3.5 text-indigo-500" /> LinkedIn: {fp.linkedin} credits</span>
+        <span className="inline-flex items-center gap-1.5"><UserCheck className="h-3.5 w-3.5 text-indigo-500" /> Contact name: {creditLabel(fp.fullName)}</span>
+        <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-indigo-500" /> Email: {creditLabel(fp.email)}</span>
+        <span className="inline-flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-indigo-500" /> Phone: {creditLabel(fp.phone)}</span>
+        <span className="inline-flex items-center gap-1.5"><Lock className="h-3.5 w-3.5 text-indigo-500" /> LinkedIn: {creditLabel(fp.linkedin)}</span>
       </div>
       <div className="mt-5 text-center">
         <Link to="/pricing" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700">

@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Skeleton, StatCard, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, statusTone } from "@/components/ui";
 import type { LedgerEntry, PackageDef, Wallet as WalletType } from "@/lib/types";
-import { formatDate, formatMoney } from "@/lib/utils";
+import { formatDate, formatMoney, creditLabel, planExtraFeatures } from "@/lib/utils";
 
 interface CreditsResponse {
   wallet: WalletType;
@@ -239,10 +239,10 @@ export function CreditsPage() {
                 <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
                   <p className="font-bold uppercase tracking-wide text-slate-500">Field unlock pricing</p>
                   <ul className="mt-2 space-y-1.5 text-slate-600">
-                    <li className="flex justify-between"><span>Contact full name</span><strong>{data.fieldPrices.fullName} credits</strong></li>
-                    <li className="flex justify-between"><span>Business email</span><strong>{data.fieldPrices.email} credits</strong></li>
-                    <li className="flex justify-between"><span>Phone number</span><strong>{data.fieldPrices.phone} credits</strong></li>
-                    <li className="flex justify-between"><span>LinkedIn profile</span><strong>{data.fieldPrices.linkedin} credits</strong></li>
+                    <li className="flex justify-between"><span>Contact full name</span><strong>{creditLabel(data.fieldPrices.fullName)}</strong></li>
+                    <li className="flex justify-between"><span>Business email</span><strong>{creditLabel(data.fieldPrices.email)}</strong></li>
+                    <li className="flex justify-between"><span>Phone number</span><strong>{creditLabel(data.fieldPrices.phone)}</strong></li>
+                    <li className="flex justify-between"><span>LinkedIn profile</span><strong>{creditLabel(data.fieldPrices.linkedin)}</strong></li>
                   </ul>
                 </div>
               )}
@@ -271,7 +271,7 @@ export function CreditsPage() {
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Extra credits: {formatMoney(p.extraCreditPrice, p.currency)} each</li>
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.exportAllowed ? "Exports included" : "No exports"}</li>
                   <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {p.supportLevel}</li>
-                  {p.features.map((f) => <li key={f} className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {f}</li>)}
+                  {planExtraFeatures(p).map((f) => <li key={f} className="flex gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> {f}</li>)}
                 </ul>
                 <Button className="mt-5 w-full" variant={p.popular ? "primary" : "outline"} disabled={!canRequest} onClick={() => setRequestPkg(p)}>
                   {canRequest ? "Request this plan" : "Ask a workspace admin"}
@@ -317,7 +317,7 @@ export function CreditsPage() {
               {data?.fieldPrices && (
                 <div className="rounded-xl border border-slate-200 p-3">
                   <p className="font-semibold text-slate-700">Field pricing</p>
-                  <p className="mt-1 text-slate-500">Name {data.fieldPrices.fullName} · Email {data.fieldPrices.email} · Phone {data.fieldPrices.phone} · LinkedIn {data.fieldPrices.linkedin} credits.</p>
+                  <p className="mt-1 text-slate-500">Name {creditLabel(data.fieldPrices.fullName)} · Email {creditLabel(data.fieldPrices.email)} · Phone {creditLabel(data.fieldPrices.phone)} · LinkedIn {creditLabel(data.fieldPrices.linkedin)}.</p>
                 </div>
               )}
             </div>
