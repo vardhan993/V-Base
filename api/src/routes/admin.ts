@@ -21,6 +21,7 @@ import { requirePlatformOwner } from "../lib/admin-auth";
 import { bumpStats, createNotification } from "../lib/access";
 import { DEFAULT_CONFIG, getConfig, mergeEnrichmentConfig, mergeFieldPrices, mergeFreePlan, mergeReferralConfig, type PlatformConfig } from "../lib/config";
 import { invalidatePublicConfigCache } from "../lib/cache";
+import { withIdempotency } from "../lib/idempotency";
 import { adjustCredits, reverseLedgerEntry } from "../lib/credits";
 
 const app = new Hono<AppEnv>();
@@ -899,23 +900,47 @@ app.post("/admin/credits/adjust", async (c) => {
   if ((body.action === "purchase" || body.verifiedPayment) && !body.paymentReference) {
     throw new ApiError(400, "PAYMENT_REFERENCE_REQUIRED", "A payment reference is required for verified purchases.");
   }
-  const outcome = await adjustCredits(c.env, admin, body);
-  await platformAudit(c.env, admin, "credits.adjusted", body.orgId, { action: body.action, credits: body.credits, reason: body.reason, ledgerId: outcome.ledgerId });
-  await createNotification(c.env, body.orgId, {
-    title: body.action === "deduct" ? "Credits adjusted" : "Credits added",
-    body: `${body.action === "deduct" ? "-" : "+"}${body.credits} credits. New balance: ${outcome.balance}.`,
-    kind: body.action === "deduct" ? "warning" : "success",
-    link: "/app/credits",
-  });
-  return c.json({ ok: true, ...outcome });
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:org:${body.orgId}`,
+      operation: "credits.adjust",
+      key: c.req.header("Idempotency-Key"),
+      request: body,
+    },
+    async () => {
+      const outcome = await adjustCredits(c.env, admin, body);
+      await platformAudit(c.env, admin, "credits.adjusted", body.orgId, { action: body.action, credits: body.credits, reason: body.reason, ledgerId: outcome.ledgerId });
+      await createNotification(c.env, body.orgId, {
+        title: body.action === "deduct" ? "Credits adjusted" : "Credits added",
+        body: `${body.action === "deduct" ? "-" : "+"}${body.credits} credits. New balance: ${outcome.balance}.`,
+        kind: body.action === "deduct" ? "warning" : "success",
+        link: "/app/credits",
+      });
+      return { ok: true, ...outcome };
+    }
+  );
+  return c.json(result);
 });
 
 app.post("/admin/credits/reverse", async (c) => {
   const admin = await requireAdmin(c);
   const body = z.object({ orgId: z.string().min(1), ledgerId: z.string().min(1), reason: z.string().trim().min(3).max(300) }).parse(await c.req.json().catch(() => ({})));
-  const outcome = await reverseLedgerEntry(c.env, admin, body.orgId, body.ledgerId, body.reason);
-  await platformAudit(c.env, admin, "credits.reversed", body.orgId, { ledgerId: body.ledgerId, reversalId: outcome.reversalId, reason: body.reason });
-  return c.json({ ok: true, ...outcome });
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:org:${body.orgId}`,
+      operation: "credits.reverse",
+      key: c.req.header("Idempotency-Key"),
+      request: body,
+    },
+    async () => {
+      const outcome = await reverseLedgerEntry(c.env, admin, body.orgId, body.ledgerId, body.reason);
+      await platformAudit(c.env, admin, "credits.reversed", body.orgId, { ledgerId: body.ledgerId, reversalId: outcome.reversalId, reason: body.reason });
+      return { ok: true, ...outcome };
+    }
+  );
+  return c.json(result);
 });
 
 app.get("/admin/credits/ledger", async (c) => {
@@ -949,6 +974,15 @@ app.patch("/admin/credits/requests/:id", async (c) => {
       amountPaid: z.number().min(0).max(1_000_000_000).optional().default(0),
     })
     .parse(await c.req.json().catch(() => ({})));
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:credit-request:${id}`,
+      operation: "credit_request.update",
+      key: c.req.header("Idempotency-Key"),
+      request: body,
+    },
+    async () => {
   const reqDoc = await getDoc(c.env, `credit_requests/${id}`);
   if (!reqDoc) throw new ApiError(404, "NOT_FOUND", "Credit request not found.");
   const reqData = reqDoc.data as Record<string, unknown>;
@@ -1009,7 +1043,10 @@ app.patch("/admin/credits/requests/:id", async (c) => {
     kind: body.status === "paid" ? "success" : "info",
     link: "/app/credits",
   });
-  return c.json({ ok: true });
+  return { ok: true };
+    }
+  );
+  return c.json(result);
 });
 
 // ---------------------------------------------------------------------------

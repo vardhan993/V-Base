@@ -16,6 +16,7 @@ import {
 } from "../lib/firebase";
 import { requireAdmin } from "../lib/admin-auth";
 import { getConfig } from "../lib/config";
+import { withIdempotency } from "../lib/idempotency";
 import {
   approvePartnerCommission,
 } from "../lib/credits";
@@ -544,6 +545,15 @@ app.post("/admin/partners/:id/wallet/adjust", async (c) => {
       reason: z.string().trim().min(3).max(300),
     })
     .parse(await c.req.json().catch(() => ({})));
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:partner:${id}`,
+      operation: "partner.wallet.adjust",
+      key: c.req.header("Idempotency-Key"),
+      request: body,
+    },
+    async () => {
   const partnerDoc = await getDoc(c.env, `partners/${id}`);
   if (!partnerDoc) throw new ApiError(404, "NOT_FOUND", "Partner not found.");
   const partner = { ...(partnerDoc.data as unknown as PartnerDoc), id };
@@ -621,9 +631,12 @@ app.post("/admin/partners/:id/wallet/adjust", async (c) => {
       reason: body.reason,
       ledgerId,
     });
-    return c.json({ ok: true, ledgerId, wallet: walletResponse(next, config.referral) });
+    return { ok: true, ledgerId, wallet: walletResponse(next, config.referral) };
   }
   throw new ApiError(409, "ADJUST_RETRY", "The adjustment hit concurrent activity. Try again.");
+    }
+  );
+  return c.json(result);
 });
 
 app.post("/admin/partners/:id/commissions/:entryId/approve", async (c) => {
@@ -631,14 +644,26 @@ app.post("/admin/partners/:id/commissions/:entryId/approve", async (c) => {
   const id = c.req.param("id");
   const entryId = c.req.param("entryId");
   const body = z.object({ reason: z.string().trim().max(300).optional().default("Commission approved by administrator") }).parse(await c.req.json().catch(() => ({})));
-  const outcome = await approvePartnerCommission(c.env, { uid: admin.uid, email: admin.email }, id, entryId, body.reason);
-  await writePlatformAudit(c.env, { uid: admin.uid, email: admin.email }, "commission.approved", entryId, {
-    partnerId: id,
-    commissionUnits: outcome.commissionUnits,
-    alreadyApproved: Boolean(outcome.alreadyApproved),
-    reason: body.reason,
-  });
-  return c.json({ ...outcome, ok: true });
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:partner:${id}`,
+      operation: "partner.commission.approve",
+      key: c.req.header("Idempotency-Key"),
+      request: { entryId, ...body },
+    },
+    async () => {
+      const outcome = await approvePartnerCommission(c.env, { uid: admin.uid, email: admin.email }, id, entryId, body.reason);
+      await writePlatformAudit(c.env, { uid: admin.uid, email: admin.email }, "commission.approved", entryId, {
+        partnerId: id,
+        commissionUnits: outcome.commissionUnits,
+        alreadyApproved: Boolean(outcome.alreadyApproved),
+        reason: body.reason,
+      });
+      return { ...outcome, ok: true };
+    }
+  );
+  return c.json(result);
 });
 
 // ---------------------------------------------------------------------------
@@ -1076,6 +1101,15 @@ app.patch("/admin/withdrawals/:id", async (c) => {
   const admin = await requireAdmin(c);
   const id = c.req.param("id");
   const body = WithdrawalPatchSchema.parse(await c.req.json().catch(() => ({})));
+  const result = await withIdempotency(
+    c.env,
+    {
+      scope: `admin:${admin.uid}:withdrawal:${id}`,
+      operation: "withdrawal.update",
+      key: c.req.header("Idempotency-Key"),
+      request: body,
+    },
+    async () => {
   const initialDoc = await getDoc(c.env, `partner_withdrawals/${id}`);
   if (!initialDoc) throw new ApiError(404, "NOT_FOUND", "Withdrawal not found.");
   const initial = initialDoc.data as WithdrawalRow;
@@ -1203,9 +1237,12 @@ app.patch("/admin/withdrawals/:id", async (c) => {
       reason,
       paymentReference: body.paymentReference.trim(),
     });
-    return c.json({ ok: true, status: target, amountPaise, wallet: walletResponse(next, { creditToInrPaise: conversionRate || 1000 }) });
+    return { ok: true, status: target, amountPaise, wallet: walletResponse(next, { creditToInrPaise: conversionRate || 1000 }) };
   }
   throw new ApiError(409, "WITHDRAWAL_RETRY", "The withdrawal update hit concurrent activity. Try again.");
+    }
+  );
+  return c.json(result);
 });
 
 // ---------------------------------------------------------------------------
