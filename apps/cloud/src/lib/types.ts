@@ -53,6 +53,15 @@ export interface LegalDoc {
   updatedAt?: string;
 }
 
+export interface LegalEntityConfig {
+  entityName: string;
+  entityType: string;
+  registrationNumber: string;
+  address: string;
+  contactEmail: string;
+  jurisdiction: string;
+}
+
 export type ContactField = "fullName" | "email" | "phone" | "linkedin";
 export type FieldPrices = Record<ContactField, number>;
 
@@ -93,6 +102,7 @@ export interface PublicConfig {
   announcements: Array<{ id: string; title: string; body: string; level: string; active: boolean; createdAt?: string }>;
   maintenance: { enabled: boolean; message: string };
   legal: Record<string, LegalDoc>;
+  legalEntity?: LegalEntityConfig;
   paymentMode: string;
   referral?: ReferralConfig;
   festivalTheme?: FestivalThemeConfig;

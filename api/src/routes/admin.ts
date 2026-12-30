@@ -768,6 +768,16 @@ const ConfigSchema = z.object({
     })
     .optional(),
   legal: z.record(z.string(), z.object({ title: z.string().max(120), body: z.string().max(20000), updatedAt: z.string().optional() })).optional(),
+  legalEntity: z
+    .object({
+      entityName: z.string().trim().max(160).optional(),
+      entityType: z.string().trim().max(80).optional(),
+      registrationNumber: z.string().trim().max(80).optional(),
+      address: z.string().trim().max(500).optional(),
+      contactEmail: z.union([z.literal(""), z.string().trim().email().max(200)]).optional(),
+      jurisdiction: z.string().trim().max(120).optional(),
+    })
+    .optional(),
   packages: z.array(PackageSchema).max(30).optional(),
   paymentMode: z.literal("manual").optional(),
   referral: z
@@ -829,6 +839,7 @@ app.put("/admin/config", async (c) => {
     legal: Object.fromEntries(
       Object.entries({ ...current.legal, ...(body.legal || {}) }).map(([k, v]) => [k, { ...v, updatedAt: v.updatedAt || nowIso() }])
     ),
+    legalEntity: { ...current.legalEntity, ...(body.legalEntity || {}) },
     announcements: (body.announcements ?? current.announcements).map((a) => ({
       id: a.id || randomId("ann"),
       title: a.title,

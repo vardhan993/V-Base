@@ -267,6 +267,24 @@ export const DEFAULT_FESTIVAL_THEME: FestivalThemeConfig = {
   bannerText: "",
 };
 
+export interface LegalEntityConfig {
+  entityName: string;
+  entityType: string;
+  registrationNumber: string;
+  address: string;
+  contactEmail: string;
+  jurisdiction: string;
+}
+
+export const DEFAULT_LEGAL_ENTITY: LegalEntityConfig = {
+  entityName: "",
+  entityType: "",
+  registrationNumber: "",
+  address: "",
+  contactEmail: "",
+  jurisdiction: "India",
+};
+
 export interface PlatformConfig {
   companyName: string;
   supportEmail: string;
@@ -288,6 +306,7 @@ export interface PlatformConfig {
   announcements: Announcement[];
   maintenance: { enabled: boolean; message: string };
   legal: Record<string, LegalDoc>;
+  legalEntity: LegalEntityConfig;
   paymentMode: "manual";
   supportNote: string;
   referral: ReferralConfig;
@@ -634,6 +653,7 @@ For data handling, access, deletion or security questions, contact us through th
     },
   },
   paymentMode: "manual",
+  legalEntity: { ...DEFAULT_LEGAL_ENTITY },
   supportNote: "",
   referral: DEFAULT_REFERRAL_CONFIG,
   festivalTheme: { ...DEFAULT_FESTIVAL_THEME },
@@ -663,6 +683,10 @@ export async function getConfig(env: Env): Promise<PlatformConfig> {
     packages: Array.isArray(data.packages) && data.packages.length > 0 ? data.packages : DEFAULT_CONFIG.packages,
     modules: { ...DEFAULT_CONFIG.modules, ...(data.modules || {}) },
     legal: mergeLegal(data.legal as Record<string, LegalDoc> | undefined),
+    legalEntity: {
+      ...DEFAULT_LEGAL_ENTITY,
+      ...(data.legalEntity && typeof data.legalEntity === "object" ? data.legalEntity : {}),
+    },
     maintenance: { ...DEFAULT_CONFIG.maintenance, ...(data.maintenance || {}) },
     categoryCosts: data.categoryCosts || {},
     fieldPrices: mergeFieldPrices(data.fieldPrices),
@@ -699,6 +723,7 @@ export function publicConfig(config: PlatformConfig) {
     announcements: config.announcements.filter((a) => a.active),
     maintenance: config.maintenance,
     legal: config.legal,
+    legalEntity: config.legalEntity,
     paymentMode: config.paymentMode,
     festivalTheme: config.festivalTheme,
     referral: {

@@ -489,6 +489,14 @@ export function AdminPage() {
         maintenance: config.maintenance,
         announcements: config.announcements,
         legal: config.legal,
+        legalEntity: {
+          entityName: String(config.legalEntity?.entityName || "").trim(),
+          entityType: String(config.legalEntity?.entityType || "").trim(),
+          registrationNumber: String(config.legalEntity?.registrationNumber || "").trim(),
+          address: String(config.legalEntity?.address || "").trim(),
+          contactEmail: String(config.legalEntity?.contactEmail || "").trim(),
+          jurisdiction: String(config.legalEntity?.jurisdiction || "").trim(),
+        },
         packages: config.packages,
         festivalTheme: config.festivalTheme || { themeId: "default", bannerText: "" },
       };
@@ -1132,6 +1140,32 @@ export function AdminPage() {
                         </div>
                       ))}
                       <Button size="sm" variant="outline" onClick={() => setConfig({ ...config, announcements: [...config.announcements, { id: `ann-${Date.now()}`, title: "New announcement", body: "Write your message here.", level: "info", active: true, createdAt: new Date().toISOString() }] })}>Add announcement</Button>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Legal entity and contact</p>
+                  <p className="mt-1 text-xs text-slate-400">These details appear on every legal page (Privacy, Terms, Acceptable Use, Refund and Data Handling) and replace the generic support text.</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <Field label="Legal entity name">
+                      <Input value={config.legalEntity?.entityName || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), entityName: e.target.value } })} placeholder="Example: V-Base Technologies Private Limited" />
+                    </Field>
+                    <Field label="Entity type">
+                      <Input value={config.legalEntity?.entityType || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), entityType: e.target.value } })} placeholder="Private Limited, LLP, Proprietorship" />
+                    </Field>
+                    <Field label="Registration number" hint="CIN, GSTIN, LLPIN or other registration ID.">
+                      <Input value={config.legalEntity?.registrationNumber || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), registrationNumber: e.target.value } })} placeholder="Optional" />
+                    </Field>
+                    <Field label="Legal contact email" hint="Shown on legal pages for privacy, refund and data requests.">
+                      <Input type="email" value={config.legalEntity?.contactEmail || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), contactEmail: e.target.value } })} placeholder="legal@yourcompany.com" />
+                    </Field>
+                    <Field label="Governing law / jurisdiction">
+                      <Input value={config.legalEntity?.jurisdiction || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), jurisdiction: e.target.value } })} placeholder="India" />
+                    </Field>
+                    <div className="sm:col-span-2 lg:col-span-1">
+                      <Field label="Registered address">
+                        <Textarea rows={2} value={config.legalEntity?.address || ""} onChange={(e) => setConfig({ ...config, legalEntity: { ...(config.legalEntity || { entityName: "", entityType: "", registrationNumber: "", address: "", contactEmail: "", jurisdiction: "" }), address: e.target.value } })} placeholder="Street, city, state, postal code, country" />
+                      </Field>
                     </div>
                   </div>
                 </div>
