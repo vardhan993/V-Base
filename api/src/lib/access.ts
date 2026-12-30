@@ -15,7 +15,10 @@ export function rateLimit(key: string, limit: number, windowMs: number): void {
   const now = Date.now();
   const b = buckets.get(key);
   if (b && b.resetAt > now) {
-    if (b.count >= limit) throw new ApiError(429, "RATE_LIMITED", "Too many requests. Wait a moment and try again.");
+    if (b.count >= limit) {
+      const retryAfter = Math.max(1, Math.ceil((b.resetAt - now) / 1000));
+      throw new ApiError(429, "RATE_LIMITED", "Too many requests. Wait a moment and try again.", { retryAfter });
+    }
     b.count += 1;
   } else {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

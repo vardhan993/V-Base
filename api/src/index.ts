@@ -98,6 +98,10 @@ app.notFound((c) => c.json(errorBody("NOT_FOUND", "Endpoint not found."), 404));
 
 app.onError((err, c) => {
   if (err instanceof ApiError) {
+    const details = err.details as { retryAfter?: number } | undefined;
+    if (err.status === 429 && details?.retryAfter) {
+      c.header("Retry-After", String(details.retryAfter));
+    }
     return c.json(errorBody(err.code, err.message, err.details), err.status as 400);
   }
   if (err instanceof FsError) {
